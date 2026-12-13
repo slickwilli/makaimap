@@ -189,38 +189,70 @@ describe('2026 Hawaiʻi Financial Aid Engine', () => {
   });
 });
 
-describe('Spatial Cluster Optimizer on full statewide Hawaiʻi GIS data', () => {
-  it('covers all 82,000+ statewide cesspools across 11 regions and clusters Oʻahu with real sewer mains', () => {
-    const manifestPath = path.resolve(process.cwd(), 'public/data/regions.json');
-    const regions = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { totalCesspools: number }[];
-    expect(regions.length).toBe(11);
-    const statewideTotal = regions.reduce((s, r) => s + r.totalCesspools, 0);
-    expect(statewideTotal).toBeGreaterThan(80000);
+const hasStatewideData = fs.existsSync(
+  path.resolve(process.cwd(), 'public/data/oahu-windward.json')
+);
 
-    const dataPath = path.resolve(process.cwd(), 'public/data/oahu-windward.json');
-    const dataset = JSON.parse(fs.readFileSync(dataPath, 'utf8')) as RegionDataset;
-    expect(dataset.cesspools.length).toBeGreaterThan(3000);
-    expect(dataset.meta.sewerWithin150mCount).toBeGreaterThan(200);
-    expect(dataset.meta.uicAboveCount).toBeGreaterThan(500);
-
+describe('Spatial Cluster Optimizer', () => {
+  it('clusters synthetic neighboring cesspools with positive savings and MST pipes', () => {
+    const clusterLots: CesspoolRecord[] = Array.from({ length: 10 }, (_, i) => ({
+      ...sampleTightCoastal,
+      id: `CP-SYN-${i}`,
+      tmk: `1470120${String(i).padStart(2, '0')}`,
+      lon: -157.842 + (i % 5) * 0.00035,
+      lat: 21.458 + Math.floor(i / 5) * 0.00035,
+    }));
     const feasMap = new Map<string, ParcelFeasibility>();
-    for (const cp of dataset.cesspools) {
-      feasMap.set(cp.id, evaluateParcelFeasibility(cp));
-    }
+    for (const cp of clusterLots) feasMap.set(cp.id, evaluateParcelFeasibility(cp));
 
-    const summary = runClusterOptimization(dataset.cesspools, feasMap, {
+    const summary = runClusterOptimization(clusterLots, feasMap, {
       maxSpacingMeters: 120,
-      minClusterSize: 8,
+      minClusterSize: 6,
       maxClusterSize: 55,
       priorityFilter: 'p1_p2',
       townFilter: 'ALL',
-      targetBudgetMillions: 15,
+      targetBudgetMillions: 5,
     });
-
-    expect(summary.clusterCount).toBeGreaterThan(5);
-    expect(summary.clusteredParcels).toBeGreaterThan(100);
-    expect(summary.totalAnnualNitrogenDivertedKg).toBeGreaterThan(1000);
-    expect(summary.clusters.some((c) => c.strategy === 'sewer_extension')).toBe(true);
-    expect(summary.clusters.some((c) => c.strategy === 'decentralized_cluster')).toBe(true);
+    expect(summary.clusterCount).toBe(1);
+    expect(summary.clusteredParcels).toBe(10);
+    expect(summary.clusters[0].mstPipeLengthM).toBeGreaterThan(0);
+    expect(summary.clusters[0].hull.length).toBeGreaterThanOrEqual(4);
   });
+
+  it.skipIf(!hasStatewideData)(
+    'covers all 82,000+ statewide cesspools across 11 regions and clusters Oʻahu with real sewer mains',
+    () => {
+      const manifestPath = path.resolve(process.cwd(), 'public/data/regions.json');
+      const regions = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { totalCesspools: number }[];
+      expect(regions.length).toBe(11);
+      const statewideTotal = regions.reduce((s, r) => s + r.totalCesspools, 0);
+      expect(statewideTotal).toBeGreaterThan(80000);
+
+      const dataPath = path.resolve(process.cwd(), 'public/data/oahu-windward.json');
+      const dataset = JSON.parse(fs.readFileSync(dataPath, 'utf8')) as RegionDataset;
+      expect(dataset.cesspools.length).toBeGreaterThan(3000);
+      expect(dataset.meta.sewerWithin150mCount).toBeGreaterThan(200);
+      expect(dataset.meta.uicAboveCount).toBeGreaterThan(500);
+
+      const feasMap = new Map<string, ParcelFeasibility>();
+      for (const cp of dataset.cesspools) {
+        feasMap.set(cp.id, evaluateParcelFeasibility(cp));
+      }
+
+      const summary = runClusterOptimization(dataset.cesspools, feasMap, {
+        maxSpacingMeters: 120,
+        minClusterSize: 8,
+        maxClusterSize: 55,
+        priorityFilter: 'p1_p2',
+        townFilter: 'ALL',
+        targetBudgetMillions: 15,
+      });
+
+      expect(summary.clusterCount).toBeGreaterThan(5);
+      expect(summary.clusteredParcels).toBeGreaterThan(100);
+      expect(summary.totalAnnualNitrogenDivertedKg).toBeGreaterThan(1000);
+      expect(summary.clusters.some((c) => c.strategy === 'sewer_extension')).toBe(true);
+      expect(summary.clusters.some((c) => c.strategy === 'decentralized_cluster')).toBe(true);
+    }
+  );
 });

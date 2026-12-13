@@ -24,6 +24,10 @@ function createLocalAssetsEnv(): Env {
   };
 }
 
+const hasApiShards = fs.existsSync(
+  path.resolve(process.cwd(), 'public/api-data/overview.json')
+);
+
 describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
   const env = createLocalAssetsEnv();
 
@@ -41,7 +45,7 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(spec.paths['/parcel']).toBeDefined();
   });
 
-  it('serves statewide overview covering 82,141 cesspools across 4 counties', async () => {
+  it.skipIf(!hasApiShards)('serves statewide overview covering 82,141 cesspools across 4 counties', async () => {
     const res = await worker.fetch(new Request('https://makaimap.org/api/v1/overview'), env);
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
@@ -53,7 +57,7 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(data.statewide.defaultClusterCount).toBeGreaterThan(500);
   });
 
-  it('looks up a real TMK parcel (formatted or plain) with HAR 11-62, 2026 aid, and neighbor cluster', async () => {
+  it.skipIf(!hasApiShards)('looks up a real TMK parcel (formatted or plain) with HAR 11-62, 2026 aid, and neighbor cluster', async () => {
     const res = await worker.fetch(
       new Request('https://makaimap.org/api/v1/parcel?tmk=1-4-1-016:018&income=95000&householdSize=3'),
       env
@@ -72,7 +76,7 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(data.mapUrl).toContain('tmk=141016018');
   });
 
-  it('activates Kauaʻi County $20k grant on a real Kauaʻi TMK parcel', async () => {
+  it.skipIf(!hasApiShards)('activates Kauaʻi County $20k grant on a real Kauaʻi TMK parcel', async () => {
     const res = await worker.fetch(
       new Request('https://makaimap.org/api/v1/parcel?tmk=441006011&income=95000&householdSize=3'),
       env
@@ -86,7 +90,7 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(data.financialAid.programs.find((p) => p.id === 'kauai_grant')?.eligible).toBe(true);
   });
 
-  it('runs spatial nearby search in JSON and GeoJSON formats', async () => {
+  it.skipIf(!hasApiShards)('runs spatial nearby search in JSON and GeoJSON formats', async () => {
     const res = await worker.fetch(
       new Request('https://makaimap.org/api/v1/nearby?lat=21.335&lon=-157.695&radius=600&format=geojson'),
       env
@@ -97,7 +101,7 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(fc.features.length).toBeGreaterThan(5);
   });
 
-  it('serves region clusters in JSON, GeoJSON, and CSV with legacy region alias support', async () => {
+  it.skipIf(!hasApiShards)('serves region clusters in JSON, GeoJSON, and CSV with legacy region alias support', async () => {
     const csvRes = await worker.fetch(
       new Request('https://makaimap.org/api/v1/clusters?region=windward-oahu&limit=10&format=csv'),
       env
