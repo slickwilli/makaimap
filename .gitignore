@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules/
+dist/
+.wrangler/
+*.tsbuildinfo
+
+# Generated GIS datasets & edge API shards (~230 MB; regenerate with npm run fetch-data && npm run enrich-sewers && npm run build-api-index)
+public/data/
+public/api-data/
+
+# OS & editor files
+.DS_Store
+*.log
+.env
+.env.*
