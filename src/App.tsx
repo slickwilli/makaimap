@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, RotateCcw, X } from 'lucide-react';
+import { BookOpen, Loader2, RotateCcw, X } from 'lucide-react';
 import { AboutModal } from './components/AboutModal';
 import { ApiExplorerModal } from './components/ApiExplorerModal';
 import { BriefModal, type BriefPayload } from './components/BriefModal';
@@ -83,6 +83,25 @@ function buildShareUrl(opts: {
   return url.toString();
 }
 
+const WELCOME_TOAST_KEY = 'makaimap_welcome_toast_v1';
+
+function shouldShowWelcomeToast(hasDeepLink: boolean): boolean {
+  if (hasDeepLink) return false;
+  try {
+    return window.localStorage.getItem(WELCOME_TOAST_KEY) !== 'dismissed';
+  } catch {
+    return true;
+  }
+}
+
+function persistWelcomeToastDismissed() {
+  try {
+    window.localStorage.setItem(WELCOME_TOAST_KEY, 'dismissed');
+  } catch {
+    // Ignore storage errors in restricted browsing modes
+  }
+}
+
 export default function App() {
   const initialParams = useRef(readInitialUrlParams());
   const datasetCacheRef = useRef(new Map<string, RegionDataset>());
@@ -129,6 +148,14 @@ export default function App() {
   const [briefPayload, setBriefPayload] = useState<BriefPayload | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [apiExplorerOpen, setApiExplorerOpen] = useState(false);
+  const [showWelcomeToast, setShowWelcomeToast] = useState<boolean>(() =>
+    shouldShowWelcomeToast(Boolean(initialParams.current.tmk || initialParams.current.cluster))
+  );
+
+  const dismissWelcomeToast = useCallback(() => {
+    setShowWelcomeToast(false);
+    persistWelcomeToastDismissed();
+  }, []);
 
   // 1. Load region manifest once
   useEffect(() => {
@@ -600,36 +627,71 @@ export default function App() {
       />
 
       <main className="relative flex flex-1 min-h-0 flex-col lg:flex-row overflow-hidden">
-        {/* Region Switch Loading Pill */}
-        {regionLoading && (
-          <div className="pointer-events-none absolute left-1/2 top-4 z-30 -translate-x-1/2 flex items-center gap-2 rounded-full border border-teal-400/40 bg-[#07131c]/95 px-4 py-1.5 text-xs font-medium text-teal-200 shadow-2xl">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" />
-            Loading island GIS layers…
-          </div>
-        )}
+        {/* Map Column (with floating loading pill & first-visit welcome toast) */}
+        <div className="relative flex flex-1 min-h-0">
+          {/* Region Switch Loading Pill */}
+          {regionLoading && (
+            <div className="pointer-events-none absolute left-1/2 top-4 z-30 -translate-x-1/2 flex items-center gap-2 rounded-full border border-teal-400/40 bg-[#07131c]/95 px-4 py-1.5 text-xs font-medium text-teal-200 shadow-2xl">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" />
+              Loading island GIS layers…
+            </div>
+          )}
 
-        {/* Interactive MapLibre GL Map */}
-        <MapCanvas
-          regionId={dataset.meta.regionId}
-          hasSewerMains={Boolean(dataset.meta.hasSewerMains)}
-          center={dataset.meta.center}
-          zoom={dataset.meta.zoom}
-          cesspools={dataset.cesspools}
-          feasibilityById={feasibilityById}
-          optimization={optimization}
-          wwtps={dataset.wwtps}
-          mode={mode}
-          selectedCesspoolId={selectedCesspoolId}
-          selectedClusterId={
-            mode === 'planner' ? activeCluster?.id ?? null : selectedCesspoolCluster?.id ?? null
-          }
-          geocodedPin={geocodedPin}
-          panelOpen={panelOpen}
-          onOpenPanel={() => setPanelOpen(true)}
-          onSelectCesspool={handleSelectCesspool}
-          onSelectCluster={handleSelectCluster}
-          flyTarget={flyTarget}
-        />
+          {/* Interactive MapLibre GL Map */}
+          <MapCanvas
+            regionId={dataset.meta.regionId}
+            hasSewerMains={Boolean(dataset.meta.hasSewerMains)}
+            center={dataset.meta.center}
+            zoom={dataset.meta.zoom}
+            cesspools={dataset.cesspools}
+            feasibilityById={feasibilityById}
+            optimization={optimization}
+            wwtps={dataset.wwtps}
+            mode={mode}
+            selectedCesspoolId={selectedCesspoolId}
+            selectedClusterId={
+              mode === 'planner' ? activeCluster?.id ?? null : selectedCesspoolCluster?.id ?? null
+            }
+            geocodedPin={geocodedPin}
+            panelOpen={panelOpen}
+            onOpenPanel={() => setPanelOpen(true)}
+            onSelectCesspool={handleSelectCesspool}
+            onSelectCluster={handleSelectCluster}
+            flyTarget={flyTarget}
+          />
+
+          {/* Non-blocking First-Visit Welcome Toast */}
+          {showWelcomeToast && !selectedCesspoolId && !regionLoading && (
+            <div
+              role="status"
+              className="no-print absolute bottom-[5.5rem] left-3 right-3 sm:right-auto z-20 max-w-md rounded-xl border border-teal-400/35 bg-[#071620]/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md"
+            >
+              <div className="flex items-start gap-2.5">
+                <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-teal-300" />
+                <div className="min-w-0 flex-1 text-xs leading-relaxed text-slate-200">
+                  <span className="font-semibold text-white">First time here?</span> Search any
+                  Hawaiʻi street address or TMK above, or read our plain-English{' '}
+                  <a
+                    href="/guide/"
+                    onClick={dismissWelcomeToast}
+                    className="font-semibold text-teal-300 underline underline-offset-2 hover:text-teal-200"
+                  >
+                    2026 Conversion Guide &amp; FAQ &rarr;
+                  </a>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissWelcomeToast}
+                  className="-mr-1 -mt-0.5 rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Dismiss welcome tip"
+                  title="Dismiss"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Contextual Side Panel */}
         {panelOpen && (

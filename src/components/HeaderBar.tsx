@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BookOpen,
   Building2,
   Code2,
   Droplets,
@@ -244,6 +245,15 @@ export function HeaderBar({
               </div>
             )}
           </form>
+
+          <a
+            href="/guide/"
+            className="flex items-center gap-1 rounded-lg border border-teal-500/35 bg-teal-500/10 px-2 py-1.5 text-xs font-medium text-teal-200 hover:bg-teal-500/20 transition-colors shrink-0"
+            title="Hawaiʻi Cesspool Conversion Guide & FAQ (2026)"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Guide</span>
+          </a>
 
           <button
             type="button"
