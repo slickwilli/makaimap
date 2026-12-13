@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /data/
+Disallow: /api-data/
+
+Sitemap: https://makaimap.org/sitemap.xml
