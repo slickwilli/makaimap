@@ -1032,6 +1032,13 @@ export function MapCanvas({
           <div className="mt-0.5 text-slate-400">
             Not affiliated with the State of Hawaiʻi, DOH, or County agencies. Public GIS data for preliminary planning only ·{' '}
             <a
+              href="/guide/"
+              className="text-teal-300 hover:text-teal-200 underline underline-offset-2"
+            >
+              Guide &amp; FAQ
+            </a>
+            {' · '}
+            <a
               href="/api/v1"
               target="_blank"
               rel="noreferrer"

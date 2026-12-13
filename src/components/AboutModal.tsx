@@ -139,6 +139,12 @@ export function AboutModal({ open, onClose, meta }: AboutModalProps) {
                 HGIA (Cesspool Loan Program) <ExternalLink className="h-3 w-3" />
               </a>
               <a
+                href="/guide/"
+                className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-0.5 font-medium text-teal-200 ring-1 ring-teal-500/30 hover:bg-slate-700"
+              >
+                Conversion Guide &amp; FAQ
+              </a>
+              <a
                 href="https://github.com/slickwilli/makaimap"
                 target="_blank"
                 rel="noreferrer"
