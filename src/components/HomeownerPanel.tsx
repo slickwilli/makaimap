@@ -384,7 +384,7 @@ export function HomeownerPanel({
         <section className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              HAR 11-62 Site Feasibility Checks
+              HAR 11-62 Preliminary GIS Checks
             </h3>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
@@ -392,12 +392,15 @@ export function HomeownerPanel({
                   ? 'bg-rose-500/20 text-rose-300'
                   : feasibility.overallDifficulty === 'constrained'
                     ? 'bg-amber-500/20 text-amber-300'
-                    : 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-teal-500/20 text-teal-200'
               }`}
             >
               {feasibility.overallDifficulty} site
             </span>
           </div>
+          <p className="px-0.5 text-[10px] text-slate-400">
+            GIS proxy screen only — &ldquo;No GIS flag&rdquo; is not a DOH permit approval; confirm site conditions with a licensed civil engineer.
+          </p>
 
           <div className="space-y-1.5">
             {feasibility.checks.map((ck) => (
@@ -408,7 +411,7 @@ export function HomeownerPanel({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2">
                     {ck.status === 'pass' ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400 mt-0.5" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-400 mt-0.5" />
                     ) : ck.status === 'warn' ? (
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
                     ) : (
@@ -419,9 +422,26 @@ export function HomeownerPanel({
                       <div className="text-[10px] text-slate-400">{ck.citation}</div>
                     </div>
                   </div>
-                  <span className="font-mono-code text-[11px] text-slate-200 shrink-0">
-                    {ck.measuredValue}
-                  </span>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                        ck.status === 'pass'
+                          ? 'bg-teal-500/15 text-teal-200 ring-1 ring-teal-400/25'
+                          : ck.status === 'warn'
+                            ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/25'
+                            : 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-400/25'
+                      }`}
+                    >
+                      {ck.status === 'pass'
+                        ? 'No GIS Flag'
+                        : ck.status === 'warn'
+                          ? 'Verify'
+                          : 'GIS Blocker'}
+                    </span>
+                    <span className="font-mono-code text-[11px] text-slate-200">
+                      {ck.measuredValue}
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-1.5 pl-6 text-[11px] leading-relaxed text-slate-400">
                   {ck.detail}

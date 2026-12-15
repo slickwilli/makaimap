@@ -553,10 +553,14 @@ function roundCoordsRing(ring, digits = 5) {
   return ring.map((pt) => [Math.round(pt[0] * f) / f, Math.round(pt[1] * f) / f]);
 }
 
-function normalizeFluxKgDay(val, defaultKg) {
+/**
+ * All four DOH County OSDS layers (Infrastructure/MapServer/22, 24, 25, 26)
+ * report nitrogen & phosphorus flux natively in kg/day (e.g., ~0.137–0.139 kg N/day
+ * for a 600 gpd cesspool). Keep native kg/day directly without unit heuristics.
+ */
+function parseOsdsFluxKgDay(val, defaultKg) {
   if (val == null || Number.isNaN(Number(val)) || Number(val) <= 0) return defaultKg;
-  const n = Number(val);
-  return n > 10 ? round(n / 1000, 3) : round(n, 3);
+  return round(Number(val), 3);
 }
 
 function buildTmkZoneWhere(hcptIsland, zones) {
@@ -727,8 +731,8 @@ async function fetchRegion(region, allWwtps) {
       const rec = {
         townRaw: a.towns ? String(a.towns).trim() : null,
         effluentGpd: round(a.cp_eff ?? a.ttl_eff, 1),
-        nitrogenKgDay: normalizeFluxKgDay(a.cp_nflx ?? a.ttl_n, 0.14),
-        phosphorusKgDay: normalizeFluxKgDay(a.cp_pflx ?? a.ttl_p, 0.04),
+        nitrogenKgDay: parseOsdsFluxKgDay(a.cp_nflx ?? a.ttl_n, 0.14),
+        phosphorusKgDay: parseOsdsFluxKgDay(a.cp_pflx ?? a.ttl_p, 0.04),
         osdsAcres: round(a.acres, 3),
       };
       if (t9) osdsByTmk9.set(t9, rec);
@@ -739,8 +743,8 @@ async function fetchRegion(region, allWwtps) {
       const rec = {
         townRaw: null,
         effluentGpd: round(a.effluent, 1),
-        nitrogenKgDay: normalizeFluxKgDay(a.n_flux, 0.14),
-        phosphorusKgDay: normalizeFluxKgDay(a.p_flux, 0.04),
+        nitrogenKgDay: parseOsdsFluxKgDay(a.n_flux, 0.14),
+        phosphorusKgDay: parseOsdsFluxKgDay(a.p_flux, 0.04),
         osdsAcres: round(a.gisacres, 3),
       };
       if (t9) osdsByTmk9.set(t9, rec);
@@ -1068,6 +1072,7 @@ async function fetchRegion(region, allWwtps) {
   const townCounts = {};
   const ahupuaaCounts = {};
   let lotAreaMatched = 0;
+  let osdsMatchedCount = 0;
   let totalEffluentGpd = 0;
   let totalNitrogenKgYr = 0;
 
@@ -1076,6 +1081,7 @@ async function fetchRegion(region, allWwtps) {
     townCounts[c.town] = (townCounts[c.town] || 0) + 1;
     ahupuaaCounts[c.ahupuaa] = (ahupuaaCounts[c.ahupuaa] || 0) + 1;
     if (c.lotAreaSqFt != null) lotAreaMatched++;
+    if (c.effluentSource === 'DOH OSDS') osdsMatchedCount++;
     totalEffluentGpd += c.effluentGpd || 0;
     totalNitrogenKgYr += (c.nitrogenKgDay || 0) * 365;
   }
@@ -1099,6 +1105,7 @@ async function fetchRegion(region, allWwtps) {
     townCounts,
     ahupuaaCounts,
     lotAreaMatched,
+    osdsMatchedCount,
     addressMatchedCount,
     sewerMainCount: sewerGeoFeatures.length,
     sewerWithin150mCount,

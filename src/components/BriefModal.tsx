@@ -162,7 +162,7 @@ export function BriefModal({ payload, onClose }: BriefModalProps) {
                   </div>
                 </div>
                 <div className="rounded-lg border border-slate-200 p-3">
-                  <div className="text-[11px] text-slate-500">C&amp;C Sewer Main</div>
+                  <div className="text-[11px] text-slate-500">County Sewer Main</div>
                   <div className="font-semibold text-slate-900">
                     {payload.cesspool.nearestSewerMainM != null
                       ? `${payload.cesspool.nearestSewerMainM} m${payload.cesspool.nearestSewerDiameterIn ? ` (${payload.cesspool.nearestSewerDiameterIn}″)` : ''}`
@@ -203,15 +203,19 @@ export function BriefModal({ payload, onClose }: BriefModalProps) {
                         </td>
                         <td className="py-2 pr-3">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap ${
                               ck.status === 'pass'
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-teal-100 text-teal-800'
                                 : ck.status === 'warn'
                                   ? 'bg-amber-100 text-amber-800'
                                   : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {ck.status}
+                            {ck.status === 'pass'
+                              ? 'No GIS Flag'
+                              : ck.status === 'warn'
+                                ? 'Verify'
+                                : 'GIS Blocker'}
                           </span>
                         </td>
                         <td className="py-2 text-slate-600">{ck.detail}</td>

@@ -103,6 +103,7 @@ export interface RegionDataset {
     townCounts: Record<string, number>;
     ahupuaaCounts: Record<string, number>;
     lotAreaMatched: number;
+    osdsMatchedCount?: number;
     addressMatchedCount?: number;
     sewerMainCount: number;
     sewerWithin150mCount: number;

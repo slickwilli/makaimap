@@ -100,6 +100,7 @@ async function main() {
   const gridShards = new Map<string, GridShardEntry[]>();
 
   let totalCesspools = 0;
+  let totalOsdsMatched = 0;
   let totalP1 = 0;
   let totalP2 = 0;
   let totalP3 = 0;
@@ -267,7 +268,12 @@ async function main() {
     const p1 = raw.meta.priorityCounts['1'] || 0;
     const p2 = raw.meta.priorityCounts['2'] || 0;
     const p3 = raw.meta.priorityCounts['3'] || 0;
+    const regOsdsMatched = raw.cesspools.reduce(
+      (acc, cp) => acc + (cp.effluentSource === 'DOH OSDS' ? 1 : 0),
+      0
+    );
     totalCesspools += raw.meta.totalCesspools;
+    totalOsdsMatched += regOsdsMatched;
     totalP1 += p1;
     totalP2 += p2;
     totalP3 += p3;
@@ -309,6 +315,8 @@ async function main() {
       center: region.center,
       hasSewerMains: region.hasSewerMains,
       totalCesspools: raw.meta.totalCesspools,
+      osdsMatchedCount: regOsdsMatched,
+      osdsMatchPct: Math.round((regOsdsMatched / Math.max(1, raw.meta.totalCesspools)) * 1000) / 10,
       priorityCounts: raw.meta.priorityCounts,
       uicAboveCount: raw.meta.uicAboveCount,
       sfhaCount: raw.meta.sfhaCount,
@@ -344,12 +352,15 @@ async function main() {
         disclaimer:
           'Independent open-data civic tool (makaimap.org). Not affiliated with the State of Hawaiʻi, DOH, HGIA, or County agencies. Derived from public GIS datasets for preliminary planning only.',
         sources: [
-          'Hawaiʻi Statewide GIS Program (geodata.hawaii.gov) — UH Sea Grant / DOH HCPT & OSDS',
+          'Hawaiʻi Statewide GIS Program (geodata.hawaii.gov) — UH Sea Grant / DOH HCPT & County OSDS',
           'City & County of Honolulu GIS (honolulugis) — Sewer Mains & DPP Address Points',
+          'Maui County GIS (MauiCountyGIS) & Hawaiʻi County GIS (hawaiicountygis DEMWWD) — Municipal Sewer Mains',
           'DOH Underground Injection Control (UIC), FEMA DFIRM, County Zoning & Ahupuaʻa layers',
         ],
         statewide: {
           totalCesspools,
+          osdsMatchedCount: totalOsdsMatched,
+          osdsMatchPct: Math.round((totalOsdsMatched / Math.max(1, totalCesspools)) * 1000) / 10,
           priorityCounts: { 1: totalP1, 2: totalP2, 3: totalP3 },
           totalEffluentGpd,
           totalNitrogenKgYr,
