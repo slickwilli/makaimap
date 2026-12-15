@@ -1,7 +1,7 @@
 # MakaiMap — Hawaiʻi Cesspool Conversion & Cluster Planner
 
 **Live site:** https://makaimap.org  
-**90-Second Visual Rundown:** https://makaimap.org/guide/#video-overview  
+**2-Minute Visual Rundown:** https://makaimap.org/guide/#video-overview  
 **Conversion Guide & FAQ:** https://makaimap.org/guide/  
 **Open Data API:** https://makaimap.org/api/v1 ([OpenAPI 3.1](https://makaimap.org/api/v1?spec=openapi))  
 **Technical White Paper (Draft):** [docs/MakaiMap_Technical_White_Paper.pdf](docs/MakaiMap_Technical_White_Paper.pdf)
