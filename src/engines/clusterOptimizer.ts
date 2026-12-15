@@ -1,5 +1,6 @@
 import type {
   CesspoolRecord,
+  ClusterCostBreakdown,
   ClusterStrategy,
   ClusterZone,
   CollectionTech,
@@ -7,6 +8,25 @@ import type {
   OptimizerConfig,
   ParcelFeasibility,
 } from '../types/cesspool';
+import {
+  ANNUAL_OM_ATU,
+  ANNUAL_OM_CONVENTIONAL_SEPTIC,
+  BASE_ROUTING_TORTUOSITY_FACTOR,
+  CLUSTER_SMA_PERMIT_ALLOWANCE,
+  DECENTRALIZED_PLANT_FIXED_COST,
+  DECENTRALIZED_PLANT_PER_HOME_COST,
+  ENGINEERING_CONTINGENCY_MULTIPLIER,
+  GRAVITY_HOOKUP_COST_PER_HOME,
+  GRAVITY_PIPE_UNIT_COST_PER_M,
+  SEWER_TIEIN_FIXED_COST,
+  SEWER_TIEIN_PER_HOME_FEE,
+  SEWER_TRUNK_MIN_LENGTH_M,
+  SEWER_TRUNK_TORTUOSITY_FACTOR,
+  SEWER_TRUNK_UNIT_COST_PER_M,
+  STEP_HOOKUP_COST_PER_HOME,
+  STEP_PIPE_UNIT_COST_PER_M,
+} from './costConstants';
+import { evaluateSingleClusterRobustness } from './sensitivity';
 
 const DEG_LAT_METERS = 111320;
 const COS_OAHU_LAT = Math.cos((21.41 * Math.PI) / 180);
@@ -125,8 +145,8 @@ function computeMst(members: CesspoolRecord[]): {
     }
   }
 
-  // Real street/easement routing is ~1.22x Euclidean straight-line MST
-  return { lengthM: Math.round(totalLength * 1.22), edges: mstEdges };
+  // Real street/easement routing is modeled via shared BASE_ROUTING_TORTUOSITY_FACTOR (1.22x Euclidean MST)
+  return { lengthM: Math.round(totalLength * BASE_ROUTING_TORTUOSITY_FACTOR), edges: mstEdges };
 }
 
 function splitOversizedComponent(members: CesspoolRecord[], maxSize: number): CesspoolRecord[][] {
@@ -272,6 +292,10 @@ export function runClusterOptimization(
     let minWwtp = Infinity;
     let nearestWwtpName: string | null = null;
     let individualTotal = 0;
+    let individualLowTotal = 0;
+    let individualHighTotal = 0;
+    let individualConvMidTotal = 0;
+    let individualAnnualOmTotal = 0;
     let totalEffluentGpd = 0;
     let totalAnnualNitrogenKg = 0;
 
@@ -284,9 +308,18 @@ export function runClusterOptimization(
       if (feas) {
         if (feas.requiresEngineeredOrOffsite) tightLots++;
         individualTotal += feas.recommendedIndividual.costMid;
+        individualLowTotal += feas.recommendedIndividual.costLow;
+        individualHighTotal += feas.recommendedIndividual.costHigh;
+        individualAnnualOmTotal += feas.recommendedIndividual.annualOmCost;
+        const convOpt = feas.options.find((o) => o.type === 'conventional_septic');
+        individualConvMidTotal += convOpt ? convOpt.costMid : 30500;
         totalAnnualNitrogenKg += feas.annualNitrogenKg;
       } else {
         individualTotal += 38000;
+        individualLowTotal += 31000;
+        individualHighTotal += 45000;
+        individualConvMidTotal += 30500;
+        individualAnnualOmTotal += ANNUAL_OM_ATU;
         totalAnnualNitrogenKg += (m.nitrogenKgDay || 0.14) * 365;
       }
 
@@ -339,26 +372,57 @@ export function runClusterOptimization(
     const strategy: ClusterStrategy =
       hasRealSewerWithinReach || hasWwtpFallback ? 'sewer_extension' : 'decentralized_cluster';
 
-    const pipeUnitCostPerM = collectionTech === 'low_pressure_step' ? 165 : 260;
-    const pipeCost = mstPipeLengthM * pipeUnitCostPerM;
-    const perHomeHookup = collectionTech === 'low_pressure_step' ? 10500 : 9000;
-    const smaAllowance = smaCount > 0 ? 18000 : 0;
+    const pipeUnitCostPerM =
+      collectionTech === 'low_pressure_step' ? STEP_PIPE_UNIT_COST_PER_M : GRAVITY_PIPE_UNIT_COST_PER_M;
+    const collectionPipeCost = mstPipeLengthM * pipeUnitCostPerM;
+    const perHomeHookup =
+      collectionTech === 'low_pressure_step' ? STEP_HOOKUP_COST_PER_HOME : GRAVITY_HOOKUP_COST_PER_HOME;
+    const hookupsCost = count * perHomeHookup;
+    const smaAllowanceCost = smaCount > 0 ? CLUSTER_SMA_PERMIT_ALLOWANCE : 0;
 
-    let treatmentOrTieInCost: number;
+    let trunkExtensionCost = 0;
+    let treatmentOrTieInFixedCost = 0;
     if (strategy === 'sewer_extension') {
       const trunkMeters = Number.isFinite(minSewerMainM)
-        ? Math.max(25, Math.round(minSewerMainM * 1.15))
+        ? Math.max(SEWER_TRUNK_MIN_LENGTH_M, Math.round(minSewerMainM * SEWER_TRUNK_TORTUOSITY_FACTOR))
         : Math.min(Math.round(minWwtp * 0.45), 750);
-      treatmentOrTieInCost = 65000 + trunkMeters * 340 + count * 3400;
+      trunkExtensionCost = trunkMeters * SEWER_TRUNK_UNIT_COST_PER_M;
+      treatmentOrTieInFixedCost = SEWER_TIEIN_FIXED_COST + count * SEWER_TIEIN_PER_HOME_FEE;
     } else {
       // Decentralized neighborhood MBR / advanced media treatment plant
-      treatmentOrTieInCost = 95000 + count * 4600;
+      treatmentOrTieInFixedCost =
+        DECENTRALIZED_PLANT_FIXED_COST + count * DECENTRALIZED_PLANT_PER_HOME_COST;
     }
 
-    const engineeringMultiplier = 1.15;
+    const costBreakdown: ClusterCostBreakdown = {
+      collectionPipeCost,
+      hookupsCost,
+      trunkExtensionCost,
+      treatmentOrTieInFixedCost,
+      smaAllowanceCost,
+      engineeringMultiplier: ENGINEERING_CONTINGENCY_MULTIPLIER,
+    };
+
     const clusterTotalCost = Math.round(
-      (pipeCost + count * perHomeHookup + treatmentOrTieInCost + smaAllowance) * engineeringMultiplier
+      (collectionPipeCost +
+        hookupsCost +
+        trunkExtensionCost +
+        treatmentOrTieInFixedCost +
+        smaAllowanceCost) *
+        ENGINEERING_CONTINGENCY_MULTIPLIER
     );
+
+    const { robustnessTier, savingScenarioIds, lifecycleSavings3PctUsd } =
+      evaluateSingleClusterRobustness({
+        breakdown: costBreakdown,
+        strategy,
+        parcelCount: count,
+        standaloneLowUsd: individualLowTotal,
+        standaloneMidUsd: individualTotal,
+        standaloneHighUsd: individualHighTotal,
+        standaloneConvMidUsd: individualConvMidTotal,
+        standaloneAnnualOmUsd: individualAnnualOmTotal || count * ANNUAL_OM_CONVENTIONAL_SEPTIC,
+      });
 
     const totalSavings = individualTotal - clusterTotalCost;
     const costPerParcelCluster = Math.round(clusterTotalCost / count);
@@ -373,11 +437,28 @@ export function runClusterOptimization(
         ? Math.round(clusterTotalCost / (annualNitrogenKgDiverted * 10))
         : 999;
 
-    // Multi-criteria Planner ROI Score (0–100)
+    /**
+     * Multi-criteria Planner ROI Score (0–100):
+     * - Base capital savings % : up to 18 pts (was 24 pts; 6 pts reallocated to stress robustness)
+     * - Stress robustness tier : up to  6 pts (6 severe, 4 moderate, 2 base-only, 0 does-not-save)
+     * - Urgency (P1/SLR/UIC)   : up to 37 pts (22 P1 + 11 SLR + 4 Above-UIC)
+     * - Tight-lot HAR unlock   : up to 13 pts
+     * - 10-yr $/kg N efficiency: up to 16 pts
+     * - Project scale          : up to 10 pts
+     * - Sewer proximity bonus  : +3 pts (≤120 m)
+     */
     const p1Share = p1 / count;
     const tightShare = tightLots / count;
     const slrShare = slrCount / count;
-    const savingsScore = Math.max(0, Math.min(24, (savingsPct + 5) * 0.46));
+    const savingsScore = Math.max(0, Math.min(18, (savingsPct + 5) * 0.345));
+    const robustnessScore =
+      robustnessTier === 'saves_severe_stress'
+        ? 6
+        : robustnessTier === 'saves_moderate_stress'
+          ? 4
+          : robustnessTier === 'saves_base_only'
+            ? 2
+            : 0;
     const urgencyScore = p1Share * 22 + slrShare * 11 + (uicAboveCount / count) * 4;
     const unlockScore = tightShare * 13;
     const efficiencyScore = Math.max(0, Math.min(16, 20 - costPerKgNitrogen10Yr / 8));
@@ -387,7 +468,15 @@ export function runClusterOptimization(
       12,
       Math.min(
         98,
-        Math.round(savingsScore + urgencyScore + unlockScore + efficiencyScore + scaleScore + sewerBonus)
+        Math.round(
+          savingsScore +
+            robustnessScore +
+            urgencyScore +
+            unlockScore +
+            efficiencyScore +
+            scaleScore +
+            sewerBonus
+        )
       )
     );
 
@@ -450,11 +539,15 @@ export function runClusterOptimization(
       elevationRangeM,
       individualTotalCost: individualTotal,
       clusterTotalCost,
+      costBreakdown,
       costPerParcelCluster,
       costPerParcelIndividual,
       totalSavings,
       savingsPerParcel,
       savingsPct,
+      lifecycleSavings3PctUsd,
+      robustnessTier,
+      savingScenarioIds,
       totalEffluentGpd: Math.round(totalEffluentGpd),
       annualNitrogenKgDiverted,
       costPerKgNitrogen10Yr,

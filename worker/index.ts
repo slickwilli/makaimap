@@ -35,6 +35,8 @@ interface TmkShardEntry {
     mstPipeLengthM: number;
     annualNitrogenKgDiverted: number;
     roiScore: number;
+    robustnessTier?: string;
+    lifecycleSavings3PctUsd?: number;
   } | null;
 }
 
@@ -85,11 +87,26 @@ interface ClusterFile {
     elevationRangeM: number;
     individualTotalCost: number;
     clusterTotalCost: number;
+    costBreakdown?: {
+      collectionPipeCost: number;
+      hookupsCost: number;
+      trunkExtensionCost: number;
+      treatmentOrTieInFixedCost: number;
+      smaAllowanceCost: number;
+      engineeringMultiplier: number;
+    };
     costPerParcelCluster: number;
     costPerParcelIndividual: number;
     totalSavings: number;
     savingsPerParcel: number;
     savingsPct: number;
+    lifecycleSavings3PctUsd?: number;
+    robustnessTier?:
+      | 'saves_severe_stress'
+      | 'saves_moderate_stress'
+      | 'saves_base_only'
+      | 'does_not_save_base';
+    savingScenarioIds?: string[];
     totalEffluentGpd: number;
     annualNitrogenKgDiverted: number;
     costPerKgNitrogen10Yr: number;
@@ -298,11 +315,30 @@ function buildOpenApiSpec(origin: string) {
             { name: 'region', in: 'query', required: true, schema: { type: 'string' }, example: 'oahu-windward' },
             { name: 'ahupuaa', in: 'query', schema: { type: 'string' } },
             { name: 'strategy', in: 'query', schema: { type: 'string', enum: ['sewer_extension', 'decentralized_cluster'] } },
+            {
+              name: 'robustness',
+              in: 'query',
+              description: 'Filter by cost-sensitivity robustness tier',
+              schema: {
+                type: 'string',
+                enum: [
+                  'saves_severe_stress',
+                  'saves_moderate_stress',
+                  'saves_base_only',
+                  'does_not_save_base',
+                ],
+              },
+            },
             { name: 'minParcels', in: 'query', schema: { type: 'integer' } },
             { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 250 } },
             { name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'geojson', 'csv'] } },
           ],
-          responses: { '200': { description: 'Ranked neighborhood cluster zones with MST pipe lengths and ROI metrics' } },
+          responses: {
+            '200': {
+              description:
+                'Ranked neighborhood cluster zones with MST pipe lengths, component costBreakdown, 30-yr lifecycleSavings3PctUsd, robustnessTier, savingScenarioIds, and ROI metrics',
+            },
+          },
         },
       },
     },
@@ -538,6 +574,7 @@ export default {
 
         const ahupuaaFilter = url.searchParams.get('ahupuaa')?.trim().toLowerCase();
         const strategyFilter = url.searchParams.get('strategy')?.trim();
+        const robustnessFilter = url.searchParams.get('robustness')?.trim();
         const minParcels = Number(url.searchParams.get('minParcels') || 0) || 0;
         const limit = Math.max(1, Math.min(250, Number(url.searchParams.get('limit') || 50) || 50));
         const format = (url.searchParams.get('format') || 'json').toLowerCase();
@@ -546,6 +583,7 @@ export default {
           .filter((cl) => {
             if (ahupuaaFilter && !cl.ahupuaa.toLowerCase().includes(ahupuaaFilter)) return false;
             if (strategyFilter && cl.strategy !== strategyFilter) return false;
+            if (robustnessFilter && cl.robustnessTier !== robustnessFilter) return false;
             if (cl.parcelCount < minParcels) return false;
             return true;
           })
@@ -554,16 +592,16 @@ export default {
         if (format === 'csv') {
           const header = [
             'id', 'rank', 'name', 'ahupuaa', 'strategy', 'collection_tech',
-            'parcel_count', 'priority1_count', 'tight_lots_unlocked', 'mst_pipe_m',
+            'robustness_tier', 'parcel_count', 'priority1_count', 'tight_lots_unlocked', 'mst_pipe_m',
             'nearest_sewer_main_m', 'cost_per_parcel_cluster', 'cost_per_parcel_individual',
-            'savings_pct', 'annual_nitrogen_kg_diverted', 'cost_per_kg_n_10yr', 'roi_score',
+            'savings_pct', 'lifecycle_savings_3pct_usd', 'annual_nitrogen_kg_diverted', 'cost_per_kg_n_10yr', 'roi_score',
           ].join(',');
           const rows = filtered.map((c) =>
             [
               c.id, c.rank, `"${c.name}"`, `"${c.ahupuaa}"`, c.strategy, c.collectionTech,
-              c.parcelCount, c.priority1Count, c.tightLotsUnlocked, c.mstPipeLengthM,
+              c.robustnessTier ?? '', c.parcelCount, c.priority1Count, c.tightLotsUnlocked, c.mstPipeLengthM,
               c.minNearestSewerMainM ?? '', c.costPerParcelCluster, c.costPerParcelIndividual,
-              c.savingsPct, c.annualNitrogenKgDiverted, c.costPerKgNitrogen10Yr, c.roiScore,
+              c.savingsPct, c.lifecycleSavings3PctUsd ?? '', c.annualNitrogenKgDiverted, c.costPerKgNitrogen10Yr, c.roiScore,
             ].join(',')
           );
           return new Response([header, ...rows].join('\n'), {

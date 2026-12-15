@@ -211,6 +211,21 @@ export interface OptimizerConfig {
 export type ClusterStrategy = 'decentralized_cluster' | 'sewer_extension';
 export type CollectionTech = 'gravity_sewer' | 'low_pressure_step';
 
+export type ClusterRobustnessTier =
+  | 'saves_severe_stress'
+  | 'saves_moderate_stress'
+  | 'saves_base_only'
+  | 'does_not_save_base';
+
+export interface ClusterCostBreakdown {
+  collectionPipeCost: number;
+  hookupsCost: number;
+  trunkExtensionCost: number;
+  treatmentOrTieInFixedCost: number;
+  smaAllowanceCost: number;
+  engineeringMultiplier: number;
+}
+
 export interface ClusterZone {
   id: string;
   rank: number;
@@ -241,11 +256,15 @@ export interface ClusterZone {
   elevationRangeM: number;
   individualTotalCost: number;
   clusterTotalCost: number;
+  costBreakdown: ClusterCostBreakdown;
   costPerParcelCluster: number;
   costPerParcelIndividual: number;
   totalSavings: number;
   savingsPerParcel: number;
   savingsPct: number;
+  lifecycleSavings3PctUsd: number;
+  robustnessTier: ClusterRobustnessTier;
+  savingScenarioIds: string[];
   totalEffluentGpd: number;
   annualNitrogenKgDiverted: number;
   costPerKgNitrogen10Yr: number;

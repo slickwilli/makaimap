@@ -5,6 +5,12 @@ import type {
   RuleCheck,
   SystemOptionEvaluation,
 } from '../types/cesspool';
+import {
+  ANNUAL_OM_ATU,
+  ANNUAL_OM_CLUSTER_PER_HOME,
+  ANNUAL_OM_CONVENTIONAL_SEPTIC,
+  ANNUAL_OM_SEWER_UTILITY_PER_HOME,
+} from './costConstants';
 
 const METERS_TO_FEET = 3.28084;
 
@@ -323,7 +329,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     costLow: convLow,
     costHigh: convHigh,
     costMid: Math.round((convLow + convHigh) / 2),
-    annualOmCost: 175,
+    annualOmCost: ANNUAL_OM_CONVENTIONAL_SEPTIC,
     nitrogenRemovalPct: 35,
     timelineMonths: cp.inSma ? '8–14 mo' : '6–10 mo',
     summary:
@@ -360,7 +366,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     costLow: atuLow,
     costHigh: atuHigh,
     costMid: Math.round((atuLow + atuHigh) / 2),
-    annualOmCost: 550,
+    annualOmCost: ANNUAL_OM_ATU,
     nitrogenRemovalPct: 68,
     timelineMonths: cp.inSma ? '10–16 mo' : '7–12 mo',
     summary:
@@ -382,7 +388,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     costLow: clusterLow,
     costHigh: clusterHigh,
     costMid: Math.round((clusterLow + clusterHigh) / 2),
-    annualOmCost: 360,
+    annualOmCost: ANNUAL_OM_CLUSTER_PER_HOME,
     nitrogenRemovalPct: 82,
     timelineMonths: '14–24 mo (group)',
     summary:
@@ -408,7 +414,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     costLow: sewerLow,
     costHigh: sewerHigh,
     costMid: Math.round((sewerLow + sewerHigh) / 2),
-    annualOmCost: 1150,
+    annualOmCost: ANNUAL_OM_SEWER_UTILITY_PER_HOME,
     nitrogenRemovalPct: 90,
     timelineMonths: sewerDirect ? '4–9 mo' : '18–36 mo (group/CIP)',
     summary: sewerDirect

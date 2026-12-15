@@ -60,6 +60,8 @@ export interface TmkShardEntry {
     mstPipeLengthM: number;
     annualNitrogenKgDiverted: number;
     roiScore: number;
+    robustnessTier: string;
+    lifecycleSavings3PctUsd: number;
   } | null;
 }
 
@@ -179,11 +181,15 @@ async function main() {
       elevationRangeM: cl.elevationRangeM,
       individualTotalCost: cl.individualTotalCost,
       clusterTotalCost: cl.clusterTotalCost,
+      costBreakdown: cl.costBreakdown,
       costPerParcelCluster: cl.costPerParcelCluster,
       costPerParcelIndividual: cl.costPerParcelIndividual,
       totalSavings: cl.totalSavings,
       savingsPerParcel: cl.savingsPerParcel,
       savingsPct: cl.savingsPct,
+      lifecycleSavings3PctUsd: cl.lifecycleSavings3PctUsd,
+      robustnessTier: cl.robustnessTier,
+      savingScenarioIds: cl.savingScenarioIds,
       totalEffluentGpd: cl.totalEffluentGpd,
       annualNitrogenKgDiverted: cl.annualNitrogenKgDiverted,
       costPerKgNitrogen10Yr: cl.costPerKgNitrogen10Yr,
@@ -248,6 +254,8 @@ async function main() {
                   mstPipeLengthM: cl.mstPipeLengthM,
                   annualNitrogenKgDiverted: cl.annualNitrogenKgDiverted,
                   roiScore: cl.roiScore,
+                  robustnessTier: cl.robustnessTier,
+                  lifecycleSavings3PctUsd: cl.lifecycleSavings3PctUsd,
                 }
               : null,
           };

@@ -4,7 +4,28 @@ import path from 'node:path';
 import { evaluateParcelFeasibility } from '../feasibility';
 import { evaluateFinancialAid } from '../financialAid';
 import { runClusterOptimization } from '../clusterOptimizer';
-import { computeClusterSensitivity } from '../sensitivity';
+import {
+  computeClusterSensitivity,
+  computeScenarioClusterCapital,
+} from '../sensitivity';
+import {
+  BASE_ROUTING_TORTUOSITY_FACTOR,
+  CLUSTER_SMA_PERMIT_ALLOWANCE,
+  DECENTRALIZED_PLANT_FIXED_COST,
+  DECENTRALIZED_PLANT_PER_HOME_COST,
+  ENGINEERING_CONTINGENCY_MULTIPLIER,
+  GRAVITY_HOOKUP_COST_PER_HOME,
+  GRAVITY_PIPE_UNIT_COST_PER_M,
+  LIFECYCLE_HORIZON_YEARS,
+  SEWER_TIEIN_FIXED_COST,
+  SEWER_TIEIN_PER_HOME_FEE,
+  SEWER_TRUNK_MIN_LENGTH_M,
+  SEWER_TRUNK_TORTUOSITY_FACTOR,
+  SEWER_TRUNK_UNIT_COST_PER_M,
+  STEP_HOOKUP_COST_PER_HOME,
+  STEP_PIPE_UNIT_COST_PER_M,
+  presentValueAnnuityFactor,
+} from '../costConstants';
 import type { CesspoolRecord, ParcelFeasibility, RegionDataset } from '../../types/cesspool';
 
 const sampleTightCoastal: CesspoolRecord = {
@@ -131,7 +152,126 @@ describe('HAR 11-62 & UIC Parcel Feasibility Engine', () => {
 });
 
 describe('Cluster Cost Sensitivity Engine', () => {
-  it('recomputes scenarios with routing tortuosity, pipe cost, and land/RME adders', () => {
+  it('recomputes one cluster cost directly from shared constants and raw components without drift', () => {
+    const lots: CesspoolRecord[] = Array.from({ length: 10 }, (_, i) => ({
+      ...sampleTightCoastal,
+      id: `CP-RAW-${i}`,
+      tmk: `1410230${10 + i}`,
+      lon: -157.695 + i * 0.00025,
+      lat: 21.335 + (i % 2) * 0.00018,
+      nearestSewerMainM: 900,
+    }));
+    const feasMap = new Map(lots.map((l) => [l.id, evaluateParcelFeasibility(l)]));
+    const opt = runClusterOptimization(lots, feasMap, {
+      maxSpacingMeters: 120,
+      minClusterSize: 8,
+      maxClusterSize: 55,
+      priorityFilter: 'p1_p2',
+      townFilter: 'ALL',
+      targetBudgetMillions: 15,
+    });
+    expect(opt.clusters.length).toBe(1);
+    const cl = opt.clusters[0];
+    expect(cl.strategy).toBe('decentralized_cluster');
+
+    // Recompute from scratch using exported constants and raw cluster components
+    const pipeUnit =
+      cl.collectionTech === 'low_pressure_step'
+        ? STEP_PIPE_UNIT_COST_PER_M
+        : GRAVITY_PIPE_UNIT_COST_PER_M;
+    const hookupUnit =
+      cl.collectionTech === 'low_pressure_step'
+        ? STEP_HOOKUP_COST_PER_HOME
+        : GRAVITY_HOOKUP_COST_PER_HOME;
+    // Note: cl.mstPipeLengthM already embeds BASE_ROUTING_TORTUOSITY_FACTOR (1.22x)
+    const expectedCollectionPipe = Math.round(cl.mstPipeLengthM * pipeUnit);
+    const expectedHookups = cl.parcelCount * hookupUnit;
+    const expectedPlant =
+      DECENTRALIZED_PLANT_FIXED_COST + cl.parcelCount * DECENTRALIZED_PLANT_PER_HOME_COST;
+    const expectedSma = lots.some((l) => l.inSma) ? CLUSTER_SMA_PERMIT_ALLOWANCE : 0;
+    const expectedTotal = Math.round(
+      (expectedCollectionPipe + expectedHookups + expectedPlant + expectedSma) *
+        ENGINEERING_CONTINGENCY_MULTIPLIER
+    );
+
+    expect(cl.costBreakdown.collectionPipeCost).toBe(expectedCollectionPipe);
+    expect(cl.costBreakdown.hookupsCost).toBe(expectedHookups);
+    expect(cl.costBreakdown.trunkExtensionCost).toBe(0);
+    expect(cl.costBreakdown.treatmentOrTieInFixedCost).toBe(expectedPlant);
+    expect(cl.costBreakdown.smaAllowanceCost).toBe(expectedSma);
+    expect(cl.costBreakdown.engineeringMultiplier).toBe(ENGINEERING_CONTINGENCY_MULTIPLIER);
+    expect(cl.clusterTotalCost).toBe(expectedTotal);
+  });
+
+  it('scales BOTH collection pipe and county sewer trunk extension by routing tortuosity and pipe multiplier', () => {
+    const sewerLots: CesspoolRecord[] = Array.from({ length: 10 }, (_, i) => ({
+      ...sampleTightCoastal,
+      id: `CP-SEW-${i}`,
+      tmk: `1410240${10 + i}`,
+      lon: -157.695 + i * 0.00025,
+      lat: 21.335 + (i % 2) * 0.00018,
+      nearestSewerMainM: 120,
+      nearestSewerDiameterIn: 8,
+    }));
+    const feasMap = new Map(sewerLots.map((l) => [l.id, evaluateParcelFeasibility(l)]));
+    const opt = runClusterOptimization(sewerLots, feasMap, {
+      maxSpacingMeters: 120,
+      minClusterSize: 8,
+      maxClusterSize: 55,
+      priorityFilter: 'p1_p2',
+      townFilter: 'ALL',
+      targetBudgetMillions: 15,
+    });
+    expect(opt.clusters.length).toBe(1);
+    const cl = opt.clusters[0];
+    expect(cl.strategy).toBe('sewer_extension');
+
+    const expectedTrunk = Math.round(
+      Math.max(SEWER_TRUNK_MIN_LENGTH_M, 120 * SEWER_TRUNK_TORTUOSITY_FACTOR) *
+        SEWER_TRUNK_UNIT_COST_PER_M
+    );
+    const expectedFixedTieIn = SEWER_TIEIN_FIXED_COST + cl.parcelCount * SEWER_TIEIN_PER_HOME_FEE;
+    expect(cl.costBreakdown.trunkExtensionCost).toBe(expectedTrunk);
+    expect(cl.costBreakdown.treatmentOrTieInFixedCost).toBe(expectedFixedTieIn);
+
+    const baseCap = computeScenarioClusterCapital(cl.costBreakdown, cl.parcelCount, {
+      tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+      pipeUnitCostMult: 1.0,
+      nonPipeCostMult: 1.0,
+      governanceLandAdderPerHome: 0,
+    });
+    expect(baseCap).toBe(cl.clusterTotalCost);
+
+    // Double pipeUnitCostMult only -> delta must equal (collectionPipe + trunkExtension) * engMult
+    const doublePipeCap = computeScenarioClusterCapital(cl.costBreakdown, cl.parcelCount, {
+      tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+      pipeUnitCostMult: 2.0,
+      nonPipeCostMult: 1.0,
+      governanceLandAdderPerHome: 0,
+    });
+    const expectedPipeAndTrunkDelta = Math.round(
+      (cl.costBreakdown.collectionPipeCost + cl.costBreakdown.trunkExtensionCost) *
+        ENGINEERING_CONTINGENCY_MULTIPLIER
+    );
+    expect(Math.abs(doublePipeCap - baseCap - expectedPipeAndTrunkDelta)).toBeLessThanOrEqual(1);
+
+    // Double nonPipeCostMult only -> trunkExtensionCost must NOT be scaled
+    const doubleNonPipeCap = computeScenarioClusterCapital(cl.costBreakdown, cl.parcelCount, {
+      tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+      pipeUnitCostMult: 1.0,
+      nonPipeCostMult: 2.0,
+      governanceLandAdderPerHome: 0,
+    });
+    const expectedNonPipeDelta = Math.round(
+      (cl.costBreakdown.hookupsCost +
+        cl.costBreakdown.treatmentOrTieInFixedCost +
+        cl.costBreakdown.smaAllowanceCost) *
+        ENGINEERING_CONTINGENCY_MULTIPLIER
+    );
+    expect(Math.abs(doubleNonPipeCap - baseCap - expectedNonPipeDelta)).toBeLessThanOrEqual(1);
+  });
+
+  it('emits corner/central/symmetric scenarios, 30-yr lifecycle NPC at 0%/3%/5%, robustness tiers, and deterministic Monte Carlo', () => {
     const lots: CesspoolRecord[] = Array.from({ length: 10 }, (_, i) => ({
       ...sampleTightCoastal,
       id: `CP-SENS-${i}`,
@@ -148,14 +288,50 @@ describe('Cluster Cost Sensitivity Engine', () => {
       townFilter: 'ALL',
       targetBudgetMillions: 15,
     });
-    const sens = computeClusterSensitivity([
+    const sensA = computeClusterSensitivity([
       { cesspools: lots, feasibilityById: feasMap, clusters: opt.clusters },
     ]);
-    expect(sens.clusteredParcels).toBe(10);
-    const severe = sens.scenarios.find((s) => s.id === 'severe_stress')!;
-    const base = sens.scenarios.find((s) => s.id === 'base_midpoint')!;
+    const sensB = computeClusterSensitivity([
+      { cesspools: lots, feasibilityById: feasMap, clusters: opt.clusters },
+    ]);
+
+    expect(sensA.clusteredParcels).toBe(10);
+    expect(sensA.horizonYears).toBe(LIFECYCLE_HORIZON_YEARS);
+    expect(sensA.scenarios.some((s) => s.id === 'central_realistic' && s.scenarioKind === 'central')).toBe(true);
+    expect(sensA.scenarios.some((s) => s.id === 'symmetric_plus15' && s.scenarioKind === 'symmetric')).toBe(true);
+    expect(sensA.scenarios.some((s) => s.id === 'symmetric_plus30' && s.scenarioKind === 'symmetric')).toBe(true);
+
+    const severe = sensA.scenarios.find((s) => s.id === 'severe_stress')!;
+    const base = sensA.scenarios.find((s) => s.id === 'base_midpoint')!;
     expect(severe.clusterTotalUsd).toBeGreaterThan(base.clusterTotalUsd);
     expect(base.clusterTotalUsd).toBe(opt.totalClusterCostAllClusters);
+
+    // 30-year lifecycle NPC at 0%, 3%, 5%
+    expect(presentValueAnnuityFactor(0, 30)).toBe(30);
+    expect(presentValueAnnuityFactor(0.03, 30)).toBeLessThan(30);
+    expect(presentValueAnnuityFactor(0.05, 30)).toBeLessThan(presentValueAnnuityFactor(0.03, 30));
+    expect(base.lifecycleByDiscountRate.map((l) => l.discountRate)).toEqual([0, 0.03, 0.05]);
+    expect(base.lifecycleByDiscountRate[0].standaloneNpcUsd).toBeGreaterThan(
+      base.lifecycleByDiscountRate[1].standaloneNpcUsd
+    );
+    expect(base.lifecycleByDiscountRate[1].standaloneNpcUsd).toBeGreaterThan(
+      base.lifecycleByDiscountRate[2].standaloneNpcUsd
+    );
+
+    // Deterministic Monte Carlo across repeated runs with default seed
+    expect(sensA.monteCarlo.draws).toBe(2000);
+    expect(sensA.monteCarlo.capitalSavings).toEqual(sensB.monteCarlo.capitalSavings);
+    expect(sensA.monteCarlo.capitalSavings.p10SavingsUsd).toBeLessThanOrEqual(
+      sensA.monteCarlo.capitalSavings.medianSavingsUsd
+    );
+    expect(sensA.monteCarlo.capitalSavings.medianSavingsUsd).toBeLessThanOrEqual(
+      sensA.monteCarlo.capitalSavings.p90SavingsUsd
+    );
+
+    // Robustness tier counts match cluster count
+    const tierSum = Object.values(sensA.robustnessCounts).reduce((a, b) => a + b, 0);
+    expect(tierSum).toBe(opt.clusters.length);
+    expect(opt.clusters[0].savingScenarioIds.length).toBeGreaterThan(0);
   });
 });
 

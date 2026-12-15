@@ -20,8 +20,19 @@ MakaiMap brings **all 82,141 UH Sea Grant / DOH HCPT mapped cesspools** across O
 - **HAR Title 11, Chapter 62 & UIC Screening (`src/engines/feasibility.ts`):** Preliminary site checks for the 10,000 sq ft minimum lot threshold, groundwater separation, DOH Underground Injection Control (UIC) drinking-water aquifer boundary, NRCS soils, 100 ft shoreline/stream setbacks, FEMA DFIRM flood zones, coastal SMA, 2030/2050 sea-level rise, and exact distance to county sewer mains.
 - **Real Municipal Sewer Mains & Visual Distance Lines:** Maps official public sewer-main polylines across **Honolulu**, **Maui**, and **Hawaiʻi County** and draws a live measurement line from any selected parcel to the closest street main.
 - **2026 County-Aware Financial Aid Estimator (`src/engines/financialAid.ts`):** Matches households against 2026 county AMI tables for the **HGIA Cesspool Conversion Loan Program (Act 204)**, **Kauaʻi County Ordinance 1104 grants (up to $20k)**, **EPA engineering design assistance**, **USDA Section 504 rural loans/grants**, and **DOH CWSRF** community cluster funding.
-- **Spatial MST Cluster Optimizer (`src/engines/clusterOptimizer.ts`):** Groups contiguous cesspools into ranked neighborhood cluster projects, estimates street/easement piping via Minimum Spanning Trees (MST), compares Gravity vs. Low-Pressure STEP collection and Sewer Extension vs. Decentralized Cluster Plants, and exports printable briefs, CSVs, and QGIS-ready GeoJSON.
-- **Free Edge Open Data API (`worker/index.ts`):** Cloudflare Worker serving `/api/v1/overview`, `/parcel`, `/lookup`, `/nearby`, and `/clusters` in JSON, GeoJSON, and CSV across pre-indexed edge shards.
+- **Spatial MST Cluster Optimizer & Cost Sensitivity (`src/engines/clusterOptimizer.ts`, `src/engines/sensitivity.ts`):** Groups contiguous cesspools into 1,095 ranked neighborhood cluster projects (34,356 Priority 1–2 parcels), estimates street/easement piping via Minimum Spanning Trees (MST), compares Gravity vs. Low-Pressure STEP collection and Sewer Extension vs. Decentralized Cluster Plants, evaluates capital and 30-year lifecycle Net Present Cost (0%, 3%, 5% real discount rates) across 8 stress/central/symmetric scenarios plus a 2,000-draw seeded Monte Carlo run, classifies each cluster by stress-robustness tier, and exports printable briefs, CSVs, and QGIS-ready GeoJSON.
+- **Free Edge Open Data API (`worker/index.ts`):** Cloudflare Worker serving `/api/v1/overview`, `/parcel`, `/lookup`, `/nearby`, and `/clusters` (including `?robustness=` filtering) in JSON, GeoJSON, and CSV across pre-indexed edge shards.
+
+### Preliminary Statewide Cluster Economics (Reproducible via `npm run sensitivity`)
+
+Cluster economics are highly sensitive to routing tortuosity, trenching cost, land/easement acquisition, Responsible Management Entity (RME) setup, and 30-year O&M (including municipal sewer utility billing vs. residential ATU/septic O&M). Across the 1,095 default Priority 1–2 clusters (`34,356` parcels), modeled preliminary planning outcomes span:
+
+- **Per-cluster stress robustness:** **75** clusters remain net capital-saving under severe routing + land/RME stress, **372** more (**447** total, 40.8%) under moderate stress, **579** at base engineering midpoint only, and **69** do not save at base.
+- **Central & symmetric scenarios:** **+$339.5M** capital (+22%; **+$259.3M** 30-yr NPC @3%) in the central planning case with a placeholder +$3.5k/home land/RME allowance; **+$518.8M** capital (+34%; **+$438.6M** NPC @3%) at the base engineering midpoint (excluding land/RME); **+$476.4M** to **+$554.3M** capital (**+$396.2M** to **+$474.0M** NPC @3%) under symmetric +15% / +30% market inflation.
+- **Corner stress bounds:** **-$309.8M** capital (-25%; **-$390.0M** NPC @3%) under severe routing/pipe/land/RME stress up to **+$790.8M** capital (+44%; **+$710.6M** NPC @3%) against upper-bound standalone pricing.
+- **Seeded Monte Carlo (2,000 draws, placeholder triangular assumptions):** Capital median **+$289.9M** (P10–P90 **+$96.9M** to **+$501.6M**, 97.7% positive); 30-yr NPC @3% median **+$209.7M** (P10–P90 **+$16.7M** to **+$421.4M**, 91.7% positive).
+
+All shared unit costs, O&M rates, discount rates, and placeholder distributions live in `src/engines/costConstants.ts` and are regenerated reproducibly with `npm run sensitivity`.
 
 ---
 
@@ -64,6 +75,7 @@ npm run dev
 ### Tests, Typechecks & Deploy
 
 ```bash
+npm run sensitivity        # Reproduce statewide capital, 30-yr NPC, robustness & Monte Carlo report
 npm run typecheck:worker   # Strict TypeScript check on Cloudflare Worker
 npm run build              # Frontend TypeScript + Vite production bundle
 npm test                   # Engine & Worker API integration tests (Vitest)

@@ -15,10 +15,19 @@ import {
 } from 'lucide-react';
 import type {
   CesspoolRecord,
+  ClusterRobustnessTier,
   ClusterZone,
   OptimizationSummary,
   OptimizerConfig,
 } from '../types/cesspool';
+import { ROBUSTNESS_TIER_LABELS } from '../engines/sensitivity';
+
+const ROBUSTNESS_BADGE_STYLES: Record<ClusterRobustnessTier, string> = {
+  saves_severe_stress: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/35',
+  saves_moderate_stress: 'bg-teal-500/15 text-teal-200 ring-1 ring-teal-400/30',
+  saves_base_only: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/30',
+  does_not_save_base: 'bg-slate-800 text-slate-300 ring-1 ring-slate-600/60',
+};
 
 interface PlannerPanelProps {
   regionName: string;
@@ -46,6 +55,12 @@ export function PlannerPanel({
   cesspools,
 }: PlannerPanelProps) {
   const [linkCopied, setLinkCopied] = useState(false);
+  const [robustnessFilter, setRobustnessFilter] = useState<'ALL' | ClusterRobustnessTier>('ALL');
+
+  const visibleClusters =
+    robustnessFilter === 'ALL'
+      ? optimization.clusters
+      : optimization.clusters.filter((c) => c.robustnessTier === robustnessFilter);
 
   const handleCopyClusterLink = (cl: ClusterZone) => {
     onCopyClusterLink(cl);
@@ -60,6 +75,7 @@ export function PlannerPanel({
       'ahupuaa',
       'strategy',
       'collection_tech',
+      'robustness_tier',
       'parcel_count',
       'priority1_count',
       'tight_lots_unlocked',
@@ -86,6 +102,7 @@ export function PlannerPanel({
         `"${c.ahupuaa}"`,
         c.strategy,
         c.collectionTech,
+        c.robustnessTier,
         c.parcelCount,
         c.priority1Count,
         c.tightLotsUnlocked,
@@ -391,8 +408,14 @@ export function PlannerPanel({
               <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2.5 py-1 font-semibold text-cyan-200 ring-1 ring-cyan-500/30">
                 <Layers className="h-3 w-3" />
                 {selectedCluster.strategy === 'sewer_extension'
-                  ? 'C&C Sewer Main Extension'
+                  ? 'County Sewer Main Extension'
                   : 'Decentralized Cluster Plant (MBR)'}
+              </span>
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-1 font-semibold ${ROBUSTNESS_BADGE_STYLES[selectedCluster.robustnessTier]}`}
+                title={`Saves capital under ${selectedCluster.savingScenarioIds.length} sensitivity scenarios`}
+              >
+                {ROBUSTNESS_TIER_LABELS[selectedCluster.robustnessTier]}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2.5 py-1 font-medium text-slate-200 ring-1 ring-slate-700">
                 <GitBranch className="h-3 w-3 text-teal-300" />
@@ -403,7 +426,7 @@ export function PlannerPanel({
               </span>
               {selectedCluster.minNearestSewerMainM != null && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 px-2.5 py-1 font-medium text-purple-200 ring-1 ring-purple-500/30">
-                  C&amp;C Sewer Main: {selectedCluster.minNearestSewerMainM} m
+                  County Sewer Main: {selectedCluster.minNearestSewerMainM} m
                   {selectedCluster.nearestSewerDiameterIn
                     ? ` (${selectedCluster.nearestSewerDiameterIn}″)`
                     : ''}
@@ -425,8 +448,21 @@ export function PlannerPanel({
                 </div>
                 <div className="text-[10px] text-emerald-400 mt-0.5">
                   {selectedCluster.savingsPct >= 0
-                    ? `Saves ${selectedCluster.savingsPct}% ($${selectedCluster.totalSavings.toLocaleString()} total)`
-                    : 'Cost-neutral · higher N-removal'}
+                    ? `CapEx saves ${selectedCluster.savingsPct}% ($${selectedCluster.totalSavings.toLocaleString()})`
+                    : 'CapEx higher · higher N-removal'}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  30-yr NPC (3%):{' '}
+                  <span
+                    className={
+                      selectedCluster.lifecycleSavings3PctUsd >= 0
+                        ? 'text-teal-300 font-medium'
+                        : 'text-amber-300 font-medium'
+                    }
+                  >
+                    {selectedCluster.lifecycleSavings3PctUsd >= 0 ? '+' : '-'}$
+                    {Math.abs(selectedCluster.lifecycleSavings3PctUsd).toLocaleString()}
+                  </span>
                 </div>
               </div>
 
@@ -488,7 +524,8 @@ export function PlannerPanel({
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Ranked Clusters ({optimization.clusters.length})
+              Ranked Clusters ({visibleClusters.length}
+              {robustnessFilter !== 'ALL' ? `/${optimization.clusters.length}` : ''})
             </h3>
             {optimization.clusters.length > 0 && (
               <div className="flex items-center gap-1.5">
@@ -514,13 +551,41 @@ export function PlannerPanel({
             )}
           </div>
 
-          {optimization.clusters.length === 0 ? (
+          {optimization.clusters.length > 0 && (
+            <div className="flex items-center gap-2 px-0.5">
+              <label htmlFor="robustness-filter" className="text-[10px] text-slate-400 shrink-0">
+                Cost Robustness:
+              </label>
+              <select
+                id="robustness-filter"
+                value={robustnessFilter}
+                onChange={(e) =>
+                  setRobustnessFilter(e.target.value as 'ALL' | ClusterRobustnessTier)
+                }
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 focus:border-teal-400 focus:outline-none"
+              >
+                <option value="ALL">All Tiers ({optimization.clusters.length})</option>
+                {(Object.keys(ROBUSTNESS_TIER_LABELS) as ClusterRobustnessTier[]).map((tier) => {
+                  const cnt = optimization.clusters.filter((c) => c.robustnessTier === tier).length;
+                  return (
+                    <option key={tier} value={tier}>
+                      {ROBUSTNESS_TIER_LABELS[tier]} ({cnt})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
+          {visibleClusters.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-center text-xs text-slate-400">
-              No clusters match the current spacing and size constraints. Try increasing Max Neighbor Pipe Span or lowering Min Cluster Size.
+              {optimization.clusters.length === 0
+                ? 'No clusters match the current spacing and size constraints. Try increasing Max Neighbor Pipe Span or lowering Min Cluster Size.'
+                : 'No clusters in this region match the selected robustness tier filter.'}
             </div>
           ) : (
             <div className="space-y-1.5">
-              {optimization.clusters.map((cl) => {
+              {visibleClusters.map((cl) => {
                 const isSelected = selectedCluster?.id === cl.id;
                 return (
                   <button
@@ -547,7 +612,12 @@ export function PlannerPanel({
                       </span>
                     </div>
 
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${ROBUSTNESS_BADGE_STYLES[cl.robustnessTier]}`}
+                      >
+                        {ROBUSTNESS_TIER_LABELS[cl.robustnessTier]}
+                      </span>
                       <span>
                         <strong className="text-slate-200">{cl.parcelCount}</strong> lots ({cl.priority1Count} P1)
                       </span>

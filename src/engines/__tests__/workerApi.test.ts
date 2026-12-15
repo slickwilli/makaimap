@@ -40,9 +40,14 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(json.endpoints.overview).toContain('/api/v1/overview');
 
     const specRes = await worker.fetch(new Request('https://makaimap.org/api/v1?spec=openapi'), env);
-    const spec = (await specRes.json()) as { openapi: string; paths: Record<string, unknown> };
+    const spec = (await specRes.json()) as {
+      openapi: string;
+      paths: Record<string, { get?: { parameters?: Array<{ name: string }> } }>;
+    };
     expect(spec.openapi).toBe('3.1.0');
     expect(spec.paths['/parcel']).toBeDefined();
+    const clusterParams = spec.paths['/clusters']?.get?.parameters ?? [];
+    expect(clusterParams.some((p) => p.name === 'robustness')).toBe(true);
   });
 
   it.skipIf(!hasApiShards)('serves statewide overview covering 82,141 cesspools across 4 counties', async () => {
@@ -51,10 +56,19 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     const data = (await res.json()) as {
       statewide: { totalCesspools: number; defaultClusterCount: number };
       regions: unknown[];
+      sensitivity?: {
+        robustnessCounts: Record<string, number>;
+        scenarios: Array<{ id: string; scenarioKind: string; lifecycleByDiscountRate: unknown[] }>;
+        monteCarlo: { draws: number; capitalSavings: { medianSavingsUsd: number } };
+      };
     };
     expect(data.statewide.totalCesspools).toBe(82141);
     expect(data.regions.length).toBe(11);
     expect(data.statewide.defaultClusterCount).toBeGreaterThan(500);
+    expect(data.sensitivity?.monteCarlo.draws).toBe(2000);
+    expect(data.sensitivity?.scenarios.length).toBeGreaterThanOrEqual(8);
+    const tierTotal = Object.values(data.sensitivity?.robustnessCounts ?? {}).reduce((a, b) => a + b, 0);
+    expect(tierTotal).toBe(data.statewide.defaultClusterCount);
   });
 
   it.skipIf(!hasApiShards)('looks up a real TMK parcel (formatted or plain) with HAR 11-62, 2026 aid, and neighbor cluster', async () => {
@@ -101,7 +115,37 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(fc.features.length).toBeGreaterThan(5);
   });
 
-  it.skipIf(!hasApiShards)('serves region clusters in JSON, GeoJSON, and CSV with legacy region alias support', async () => {
+  it.skipIf(!hasApiShards)('serves region clusters in JSON, GeoJSON, and CSV with robustness tier and filtering', async () => {
+    const jsonRes = await worker.fetch(
+      new Request('https://makaimap.org/api/v1/clusters?region=oahu-windward&limit=10'),
+      env
+    );
+    expect(jsonRes.status).toBe(200);
+    const payload = (await jsonRes.json()) as {
+      clusters: Array<{
+        id: string;
+        robustnessTier: string;
+        savingScenarioIds: string[];
+        lifecycleSavings3PctUsd: number;
+        costBreakdown: { collectionPipeCost: number; trunkExtensionCost: number };
+      }>;
+    };
+    expect(payload.clusters.length).toBeGreaterThan(0);
+    expect(payload.clusters[0].robustnessTier).toBeTruthy();
+    expect(Array.isArray(payload.clusters[0].savingScenarioIds)).toBe(true);
+    expect(typeof payload.clusters[0].lifecycleSavings3PctUsd).toBe('number');
+    expect(typeof payload.clusters[0].costBreakdown.collectionPipeCost).toBe('number');
+
+    const filtRes = await worker.fetch(
+      new Request('https://makaimap.org/api/v1/clusters?region=oahu-windward&robustness=saves_severe_stress'),
+      env
+    );
+    expect(filtRes.status).toBe(200);
+    const filtPayload = (await filtRes.json()) as {
+      clusters: Array<{ robustnessTier: string }>;
+    };
+    expect(filtPayload.clusters.every((c) => c.robustnessTier === 'saves_severe_stress')).toBe(true);
+
     const csvRes = await worker.fetch(
       new Request('https://makaimap.org/api/v1/clusters?region=windward-oahu&limit=10&format=csv'),
       env
@@ -109,6 +153,8 @@ describe('MakaiMap Cloudflare Worker Open Data API (/api/v1)', () => {
     expect(csvRes.status).toBe(200);
     expect(csvRes.headers.get('Content-Type')).toContain('text/csv');
     const csv = await csvRes.text();
+    expect(csv.split('\n')[0]).toContain('robustness_tier');
+    expect(csv.split('\n')[0]).toContain('lifecycle_savings_3pct_usd');
     expect(csv.split('\n').length).toBeGreaterThan(5);
 
     const geoRes = await worker.fetch(
