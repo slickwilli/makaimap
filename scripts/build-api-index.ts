@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { evaluateParcelFeasibility } from '../src/engines/feasibility';
 import { runClusterOptimization } from '../src/engines/clusterOptimizer';
+import { computeClusterSensitivity } from '../src/engines/sensitivity';
 import type {
   CesspoolRecord,
   OptimizerConfig,
@@ -101,7 +102,13 @@ async function main() {
 
   let totalCesspools = 0;
   let totalOsdsMatched = 0;
+  let totalOsdsNitrogenMatched = 0;
   let totalP1 = 0;
+  const sensitivityInputs: Array<{
+    cesspools: RegionDataset['cesspools'];
+    feasibilityById: Map<string, ParcelFeasibility>;
+    clusters: ReturnType<typeof runClusterOptimization>['clusters'];
+  }> = [];
   let totalP2 = 0;
   let totalP3 = 0;
   let totalEffluentGpd = 0;
@@ -138,6 +145,11 @@ async function main() {
     }
 
     const opt = runClusterOptimization(raw.cesspools, feasMap, DEFAULT_CLUSTER_CONFIG);
+    sensitivityInputs.push({
+      cesspools: raw.cesspools,
+      feasibilityById: feasMap,
+      clusters: opt.clusters,
+    });
     const clusterById = new Map(opt.clusters.map((c) => [c.id, c]));
 
     // Write compact per-region cluster artifact (omit raw mstEdges/parcelIds list bloat? keep parcelCount + hull + summary)
@@ -272,8 +284,16 @@ async function main() {
       (acc, cp) => acc + (cp.effluentSource === 'DOH OSDS' ? 1 : 0),
       0
     );
+    const regOsdsNitrogenMatched = raw.cesspools.reduce((acc, cp) => {
+      const hasN =
+        cp.nitrogenSource != null
+          ? cp.nitrogenSource === 'DOH OSDS'
+          : cp.effluentSource === 'DOH OSDS' && cp.nitrogenKgDay !== 0.14;
+      return acc + (hasN ? 1 : 0);
+    }, 0);
     totalCesspools += raw.meta.totalCesspools;
     totalOsdsMatched += regOsdsMatched;
+    totalOsdsNitrogenMatched += regOsdsNitrogenMatched;
     totalP1 += p1;
     totalP2 += p2;
     totalP3 += p3;
@@ -315,8 +335,12 @@ async function main() {
       center: region.center,
       hasSewerMains: region.hasSewerMains,
       totalCesspools: raw.meta.totalCesspools,
-      osdsMatchedCount: regOsdsMatched,
-      osdsMatchPct: Math.round((regOsdsMatched / Math.max(1, raw.meta.totalCesspools)) * 1000) / 10,
+      osdsEffluentMatchedCount: regOsdsMatched,
+      osdsEffluentMatchPct:
+        Math.round((regOsdsMatched / Math.max(1, raw.meta.totalCesspools)) * 1000) / 10,
+      osdsNitrogenMatchedCount: regOsdsNitrogenMatched,
+      osdsNitrogenMatchPct:
+        Math.round((regOsdsNitrogenMatched / Math.max(1, raw.meta.totalCesspools)) * 1000) / 10,
       priorityCounts: raw.meta.priorityCounts,
       uicAboveCount: raw.meta.uicAboveCount,
       sfhaCount: raw.meta.sfhaCount,
@@ -329,6 +353,8 @@ async function main() {
       ahupuaaCounts: raw.meta.ahupuaaCounts,
     });
   }
+
+  const sensitivity = computeClusterSensitivity(sensitivityInputs);
 
   // Write all TMK shards & grid shards in parallel
   let maxTmkBytes = 0;
@@ -359,8 +385,12 @@ async function main() {
         ],
         statewide: {
           totalCesspools,
-          osdsMatchedCount: totalOsdsMatched,
-          osdsMatchPct: Math.round((totalOsdsMatched / Math.max(1, totalCesspools)) * 1000) / 10,
+          osdsEffluentMatchedCount: totalOsdsMatched,
+          osdsEffluentMatchPct:
+            Math.round((totalOsdsMatched / Math.max(1, totalCesspools)) * 1000) / 10,
+          osdsNitrogenMatchedCount: totalOsdsNitrogenMatched,
+          osdsNitrogenMatchPct:
+            Math.round((totalOsdsNitrogenMatched / Math.max(1, totalCesspools)) * 1000) / 10,
           priorityCounts: { 1: totalP1, 2: totalP2, 3: totalP3 },
           totalEffluentGpd,
           totalNitrogenKgYr,
@@ -370,6 +400,7 @@ async function main() {
           defaultClusterCount: totalClusters,
           defaultClusteredParcels: totalClusteredParcels,
         },
+        sensitivity,
         counties: countyTotals,
         regions: regionSummaries,
       }),

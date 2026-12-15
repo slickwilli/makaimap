@@ -4,6 +4,7 @@ import path from 'node:path';
 import { evaluateParcelFeasibility } from '../feasibility';
 import { evaluateFinancialAid } from '../financialAid';
 import { runClusterOptimization } from '../clusterOptimizer';
+import { computeClusterSensitivity } from '../sensitivity';
 import type { CesspoolRecord, ParcelFeasibility, RegionDataset } from '../../types/cesspool';
 
 const sampleTightCoastal: CesspoolRecord = {
@@ -114,7 +115,7 @@ describe('HAR 11-62 & UIC Parcel Feasibility Engine', () => {
     };
     const res = evaluateParcelFeasibility(nearSewerLot);
     const uicCheck = res.checks.find((c) => c.id === 'uic_line');
-    expect(uicCheck?.status).toBe('warn');
+    expect(uicCheck?.status).toBe('verify');
     expect(res.recommendedIndividual.type).toBe('sewer_extension');
     expect(res.recommendedIndividual.verdict).toBe('feasible');
   });
@@ -125,6 +126,36 @@ describe('HAR 11-62 & UIC Parcel Feasibility Engine', () => {
     expect(res.conventionalAllowed).toBe(true);
     expect(res.recommendedIndividual.type).toBe('conventional_septic');
     expect(res.recommendedIndividual.verdict).toBe('feasible');
+    expect(res.checks.some((c) => c.status === 'no_gis_flag')).toBe(true);
+  });
+});
+
+describe('Cluster Cost Sensitivity Engine', () => {
+  it('recomputes scenarios with routing tortuosity, pipe cost, and land/RME adders', () => {
+    const lots: CesspoolRecord[] = Array.from({ length: 10 }, (_, i) => ({
+      ...sampleTightCoastal,
+      id: `CP-SENS-${i}`,
+      tmk: `1410230${10 + i}`,
+      lon: -157.695 + i * 0.00025,
+      lat: 21.335 + (i % 2) * 0.00018,
+    }));
+    const feasMap = new Map(lots.map((l) => [l.id, evaluateParcelFeasibility(l)]));
+    const opt = runClusterOptimization(lots, feasMap, {
+      maxSpacingMeters: 120,
+      minClusterSize: 8,
+      maxClusterSize: 55,
+      priorityFilter: 'p1_p2',
+      townFilter: 'ALL',
+      targetBudgetMillions: 15,
+    });
+    const sens = computeClusterSensitivity([
+      { cesspools: lots, feasibilityById: feasMap, clusters: opt.clusters },
+    ]);
+    expect(sens.clusteredParcels).toBe(10);
+    const severe = sens.scenarios.find((s) => s.id === 'severe_stress')!;
+    const base = sens.scenarios.find((s) => s.id === 'base_midpoint')!;
+    expect(severe.clusterTotalUsd).toBeGreaterThan(base.clusterTotalUsd);
+    expect(base.clusterTotalUsd).toBe(opt.totalClusterCostAllClusters);
   });
 });
 

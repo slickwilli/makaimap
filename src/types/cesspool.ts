@@ -65,6 +65,7 @@ export interface CesspoolRecord {
   nitrogenKgDay: number;
   phosphorusKgDay: number;
   effluentSource: string;
+  nitrogenSource?: string;
   nearestSewerMainM: number | null;
   nearestSewerLon?: number | null;
   nearestSewerLat?: number | null;
@@ -104,6 +105,7 @@ export interface RegionDataset {
     ahupuaaCounts: Record<string, number>;
     lotAreaMatched: number;
     osdsMatchedCount?: number;
+    osdsNitrogenMatchedCount?: number;
     addressMatchedCount?: number;
     sewerMainCount: number;
     sewerWithin150mCount: number;
@@ -116,7 +118,7 @@ export interface RegionDataset {
   cesspools: CesspoolRecord[];
 }
 
-export type RuleStatus = 'pass' | 'warn' | 'fail';
+export type RuleStatus = 'no_gis_flag' | 'verify' | 'gis_blocker';
 
 export interface RuleCheck {
   id: string;

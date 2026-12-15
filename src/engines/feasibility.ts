@@ -28,7 +28,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'lot_size',
       label: 'Minimum Lot Area (10,000 sq ft)',
       citation: 'HAR §11-62-31.1',
-      status: 'warn',
+      status: 'verify',
       measuredValue: 'Unknown',
       detail: 'Parcel area unavailable in GIS join; civil engineer must verify usable disposal area.',
     });
@@ -37,7 +37,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'lot_size',
       label: 'Minimum Lot Area (10,000 sq ft)',
       citation: 'HAR §11-62-31.1',
-      status: 'fail',
+      status: 'gis_blocker',
       measuredValue: `${lotSqFt.toLocaleString()} sq ft`,
       detail: 'Severely undersized legacy lot (<5,500 sq ft). Conventional leach field infeasible; compact ATU variance, sewer tie-in, or shared cluster strongly recommended.',
     });
@@ -46,7 +46,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'lot_size',
       label: 'Minimum Lot Area (10,000 sq ft)',
       citation: 'HAR §11-62-31.1',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `${lotSqFt.toLocaleString()} sq ft`,
       detail: 'Below the 10,000 sq ft standard IWS threshold. Pre-1991 non-conforming lots may qualify for an engineered ATU or compact absorption bed.',
     });
@@ -55,7 +55,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'lot_size',
       label: 'Minimum Lot Area (10,000 sq ft)',
       citation: 'HAR §11-62-31.1',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: `${lotSqFt.toLocaleString()} sq ft`,
       detail: 'Meets standard 10,000 sq ft lot area minimum for an Individual Wastewater System.',
     });
@@ -68,7 +68,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_table',
       label: 'Depth to Groundwater Table',
       citation: 'HAR §11-62-34',
-      status: 'warn',
+      status: 'verify',
       measuredValue: 'Unknown',
       detail: 'Groundwater depth not modeled; site test pit required to confirm 3 ft vertical separation below leach bed.',
     });
@@ -77,7 +77,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_table',
       label: 'Depth to Groundwater Table',
       citation: 'HAR §11-62-34',
-      status: 'fail',
+      status: 'gis_blocker',
       measuredValue: `${(dtw * METERS_TO_FEET).toFixed(1)} ft (${dtw.toFixed(1)} m)`,
       detail: 'Very shallow water table (<4 ft). Standard gravity leach trench cannot achieve 3 ft vertical separation; requires raised/mounded ATU or off-site sewer/cluster.',
     });
@@ -86,7 +86,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_table',
       label: 'Depth to Groundwater Table',
       citation: 'HAR §11-62-34',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `${(dtw * METERS_TO_FEET).toFixed(1)} ft (${dtw.toFixed(1)} m)`,
       detail: 'Marginal groundwater depth (4–6.5 ft). Shallow-trench or mounded absorption bed design likely needed.',
     });
@@ -95,7 +95,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_table',
       label: 'Depth to Groundwater Table',
       citation: 'HAR §11-62-34',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: `${(dtw * METERS_TO_FEET).toFixed(1)} ft (${dtw.toFixed(1)} m)`,
       detail: 'Adequate vertical separation above modeled water table for subsurface disposal.',
     });
@@ -107,7 +107,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'uic_line',
       label: 'DOH UIC Line (Drinking Water Aquifer)',
       citation: 'HAR §11-23 / §11-62',
-      status: 'warn',
+      status: 'verify',
       measuredValue: 'Above UIC Line (Mauka)',
       detail: 'Located mauka of the DOH UIC Line over a protected drinking-water aquifer. Seepage pits and injection wells are prohibited; disposal requires shallow absorption beds, ATU, or sewer.',
     });
@@ -116,7 +116,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'uic_line',
       label: 'DOH UIC Line (Drinking Water Aquifer)',
       citation: 'HAR §11-23 / §11-62',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: cp.uicZone || 'Below UIC Line (Makai)',
       detail: 'Located makai (seaward) of the DOH UIC Line. Coastal nutrient/reef protections still govern treatment level.',
     });
@@ -130,7 +130,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'soil',
       label: 'Soil Percolation & NRCS Septic Rating',
       citation: 'HAR §11-62-34 / NRCS',
-      status: 'warn',
+      status: 'verify',
       measuredValue: cp.soilSepticRating
         ? `${cp.soilSepticRating}${ksat != null ? ` (${ksat} µm/s)` : ''}`
         : 'Limited',
@@ -144,7 +144,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'soil',
       label: 'Soil Percolation & NRCS Septic Rating',
       citation: 'HAR §11-62-34 / NRCS',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `${cp.soilSepticRating}${ksat != null ? ` (${ksat} µm/s)` : ''}`,
       detail: 'Moderately constrained soils; larger leach field footprint or engineered media may be needed.',
     });
@@ -153,7 +153,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'soil',
       label: 'Soil Percolation & NRCS Septic Rating',
       citation: 'HAR §11-62-34 / NRCS',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: cp.soilSepticRating || (ksat != null ? `${ksat} µm/s` : 'Favorable'),
       detail: 'NRCS soils are favorable for standard subsurface absorption.',
     });
@@ -176,7 +176,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_setback',
       label: 'Coastline / Stream / Wetland Setback',
       citation: 'HAR §11-62-31.2 (100 ft)',
-      status: 'fail',
+      status: 'gis_blocker',
       measuredValue: `${formatFeet(nearestWaterM)} to ${nearestWaterType}`,
       detail: `Within 100 ft of a ${nearestWaterType}. Standard disposal placement faces strict DOH setback and nutrient-loading restrictions.`,
     });
@@ -185,7 +185,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_setback',
       label: 'Coastline / Stream / Wetland Setback',
       citation: 'HAR §11-62-31.2 (100 ft)',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `${formatFeet(nearestWaterM)} to ${nearestWaterType}`,
       detail: `Close proximity to ${nearestWaterType}. Careful siting required to maintain setback from edge of absorption field.`,
     });
@@ -194,7 +194,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'water_setback',
       label: 'Coastline / Stream / Wetland Setback',
       citation: 'HAR §11-62-31.2 (100 ft)',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: `${formatFeet(nearestWaterM)} to ${nearestWaterType}`,
       detail: 'Exceeds 100 ft horizontal setback from mapped streams, wetlands, and shoreline.',
     });
@@ -206,7 +206,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'slr_flood_sma',
       label: 'FEMA Flood, Sea-Level Rise & Coastal SMA',
       citation: 'FEMA DFIRM / HRS Ch. 205A',
-      status: 'fail',
+      status: 'gis_blocker',
       measuredValue: `${cp.inSlr2030 ? '2030 SLR' : '2050 SLR'} · Zone ${cp.floodZone || 'N/A'}${cp.inSma ? ' · SMA' : ''}`,
       detail: 'Parcel faces pre-2050 sea-level rise exposure. Investing in a buried onsite leach field risks tidal failure; sewer tie-in or upland cluster is strongly preferred.',
     });
@@ -215,7 +215,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'slr_flood_sma',
       label: 'FEMA Flood, Sea-Level Rise & Coastal SMA',
       citation: 'FEMA DFIRM / HRS Ch. 205A',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `FEMA Zone ${cp.floodZone || 'X'}${cp.inSfha ? ' (SFHA)' : ''}${cp.inSma ? ' · SMA' : ''}`,
       detail: cp.inSfha
         ? `Inside FEMA Special Flood Hazard Area (Zone ${cp.floodZone}). Tanks require buoyancy anchoring and elevated/watertight ATU controls${cp.inSma ? ', plus county SMA review' : ''}.`
@@ -226,7 +226,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'slr_flood_sma',
       label: 'FEMA Flood, Sea-Level Rise & Coastal SMA',
       citation: 'FEMA DFIRM / HRS Ch. 205A',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: `FEMA Zone ${cp.floodZone || 'X'} · Outside SMA`,
       detail: 'Outside mapped 100-year FEMA flood hazard zones, SMA, and 2050 sea-level rise.',
     });
@@ -240,7 +240,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'sewer_main',
       label: 'Existing Municipal Sewer Main',
       citation: 'County Utilities GIS',
-      status: 'pass',
+      status: 'no_gis_flag',
       measuredValue: `${formatFeet(sewerM)} (${sewerDia}main)`,
       detail: `Active municipal ${sewerDia}sewer main sits ${formatFeet(sewerM)} away (within direct lateral range). Verify stub availability with County Wastewater Services—tie-in may be faster and cleaner than an onsite ATU.`,
     });
@@ -249,7 +249,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'sewer_main',
       label: 'Existing Municipal Sewer Main',
       citation: 'County Utilities GIS',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `${formatFeet(sewerM)} (${sewerDia}main)`,
       detail: `Located ${formatFeet(sewerM)} from an existing ${sewerDia}municipal sewer main. Economical via a multi-home street extension or shared neighbor lateral.`,
     });
@@ -258,7 +258,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'sewer_main',
       label: 'Existing Municipal Sewer Main',
       citation: 'County Utilities GIS',
-      status: 'warn',
+      status: 'verify',
       measuredValue: `${(sewerM / 1000).toFixed(2)} km away`,
       detail: 'Outside immediate municipal sewer service corridor; onsite IWS or decentralized neighborhood cluster is the practical path.',
     });
@@ -267,7 +267,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       id: 'sewer_main',
       label: 'Nearest Wastewater Treatment Facility',
       citation: 'DOH WWTP GIS',
-      status: cp.nearestWwtpM != null && cp.nearestWwtpM <= 1500 ? 'warn' : 'warn',
+      status: cp.nearestWwtpM != null && cp.nearestWwtpM <= 1500 ? 'verify' : 'verify',
       measuredValue:
         cp.nearestWwtpM != null ? `${(cp.nearestWwtpM / 1000).toFixed(2)} km to WWTP` : 'Unsewered area',
       detail:
@@ -279,8 +279,8 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
 
   // Site difficulty & 2026 Hawaiʻi cost multipliers
   const slope = cp.slopeDeg ?? 0;
-  const failCount = checks.filter((c) => c.status === 'fail').length;
-  const warnCount = checks.filter((c) => c.status === 'warn').length;
+  const failCount = checks.filter((c) => c.status === 'gis_blocker').length;
+  const warnCount = checks.filter((c) => c.status === 'verify').length;
   const overallDifficulty: OverallSiteDifficulty =
     failCount >= 2 || cp.inSlr2030 || (lotSqFt != null && lotSqFt < 5500)
       ? 'severe'

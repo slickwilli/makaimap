@@ -204,16 +204,16 @@ export function BriefModal({ payload, onClose }: BriefModalProps) {
                         <td className="py-2 pr-3">
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap ${
-                              ck.status === 'pass'
+                              ck.status === 'no_gis_flag'
                                 ? 'bg-teal-100 text-teal-800'
-                                : ck.status === 'warn'
+                                : ck.status === 'verify'
                                   ? 'bg-amber-100 text-amber-800'
                                   : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {ck.status === 'pass'
+                            {ck.status === 'no_gis_flag'
                               ? 'No GIS Flag'
-                              : ck.status === 'warn'
+                              : ck.status === 'verify'
                                 ? 'Verify'
                                 : 'GIS Blocker'}
                           </span>

@@ -410,9 +410,9 @@ export function HomeownerPanel({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2">
-                    {ck.status === 'pass' ? (
+                    {ck.status === 'no_gis_flag' ? (
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-400 mt-0.5" />
-                    ) : ck.status === 'warn' ? (
+                    ) : ck.status === 'verify' ? (
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
                     ) : (
                       <XCircle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
@@ -425,16 +425,16 @@ export function HomeownerPanel({
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span
                       className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
-                        ck.status === 'pass'
+                        ck.status === 'no_gis_flag'
                           ? 'bg-teal-500/15 text-teal-200 ring-1 ring-teal-400/25'
-                          : ck.status === 'warn'
+                          : ck.status === 'verify'
                             ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/25'
                             : 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-400/25'
                       }`}
                     >
-                      {ck.status === 'pass'
+                      {ck.status === 'no_gis_flag'
                         ? 'No GIS Flag'
-                        : ck.status === 'warn'
+                        : ck.status === 'verify'
                           ? 'Verify'
                           : 'GIS Blocker'}
                     </span>

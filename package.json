@@ -12,6 +12,7 @@
     "fetch-data": "node scripts/fetch-hawaii-gis.mjs all",
     "enrich-sewers": "node scripts/enrich-sewer-mains.mjs",
     "build-api-index": "esbuild scripts/build-api-index.ts --bundle --platform=node --format=esm --outfile=/tmp/build-api-index.mjs && node /tmp/build-api-index.mjs",
+    "sensitivity": "esbuild scripts/compute-sensitivity.ts --bundle --platform=node --format=esm --outfile=/tmp/compute-sensitivity.mjs && node /tmp/compute-sensitivity.mjs",
     "build:ci": "npm run fetch-data && npm run enrich-sewers && npm run build-api-index && npm run build",
     "typecheck:worker": "tsc --noEmit -p tsconfig.worker.json",
     "deploy": "npm run build && wrangler deploy"

@@ -555,12 +555,30 @@ function roundCoordsRing(ring, digits = 5) {
 
 /**
  * All four DOH County OSDS layers (Infrastructure/MapServer/22, 24, 25, 26)
- * report nitrogen & phosphorus flux natively in kg/day (e.g., ~0.137–0.139 kg N/day
- * for a 600 gpd cesspool). Keep native kg/day directly without unit heuristics.
+ * report nitrogen & phosphorus flux natively in kg/day (~0.137–0.139 kg N/day
+ * for a 600 gpd cesspool, ~60 mg/L N).
+ *
+ * Build-time unit assertion: fails fast if any record exceeds 25 kg/day or implies
+ * >500 mg/L N/P concentration (which would indicate an upstream unit change to g/day).
+ * Returns null when missing/non-positive so nitrogen fallback is tracked explicitly.
  */
-function parseOsdsFluxKgDay(val, defaultKg) {
-  if (val == null || Number.isNaN(Number(val)) || Number(val) <= 0) return defaultKg;
-  return round(Number(val), 3);
+function parseOsdsFluxKgDay(val, effluentGpd, label) {
+  if (val == null || val === '' || Number.isNaN(Number(val)) || Number(val) <= 0) return null;
+  const n = Number(val);
+  if (n > 25) {
+    throw new Error(
+      `OSDS flux unit assertion failed (${label}): ${n} kg/day exceeds 25 kg/day sanity ceiling — check upstream units`
+    );
+  }
+  if (effluentGpd != null && effluentGpd > 0) {
+    const impliedMgL = (n * 1e6) / (effluentGpd * 3.78541);
+    if (impliedMgL > 500) {
+      throw new Error(
+        `OSDS flux concentration assertion failed (${label}): ${n} kg/day over ${effluentGpd} gpd implies ${Math.round(impliedMgL)} mg/L (>500 mg/L) — check upstream units`
+      );
+    }
+  }
+  return round(n, 3);
 }
 
 function buildTmkZoneWhere(hcptIsland, zones) {
@@ -728,11 +746,12 @@ async function fetchRegion(region, allWwtps) {
     if (region.osdsKind === 'oahu') {
       const t9 = normalizeTmk(a.tmk_9);
       const t8 = normalizeTmk(a.tmk8_num).slice(0, 8);
+      const effluentGpd = round(a.cp_eff ?? a.ttl_eff, 1);
       const rec = {
         townRaw: a.towns ? String(a.towns).trim() : null,
-        effluentGpd: round(a.cp_eff ?? a.ttl_eff, 1),
-        nitrogenKgDay: parseOsdsFluxKgDay(a.cp_nflx ?? a.ttl_n, 0.14),
-        phosphorusKgDay: parseOsdsFluxKgDay(a.cp_pflx ?? a.ttl_p, 0.04),
+        effluentGpd,
+        nitrogenKgDay: parseOsdsFluxKgDay(a.cp_nflx ?? a.ttl_n, effluentGpd, `Oahu TMK ${t9 || t8} N`),
+        phosphorusKgDay: parseOsdsFluxKgDay(a.cp_pflx ?? a.ttl_p, effluentGpd, `Oahu TMK ${t9 || t8} P`),
         osdsAcres: round(a.acres, 3),
       };
       if (t9) osdsByTmk9.set(t9, rec);
@@ -740,11 +759,12 @@ async function fetchRegion(region, allWwtps) {
     } else {
       const t9 = normalizeTmk(a.tmk);
       const t8 = t9.slice(0, 8);
+      const effluentGpd = round(a.effluent, 1);
       const rec = {
         townRaw: null,
-        effluentGpd: round(a.effluent, 1),
-        nitrogenKgDay: parseOsdsFluxKgDay(a.n_flux, 0.14),
-        phosphorusKgDay: parseOsdsFluxKgDay(a.p_flux, 0.04),
+        effluentGpd,
+        nitrogenKgDay: parseOsdsFluxKgDay(a.n_flux, effluentGpd, `${region.county} TMK ${t9 || t8} N`),
+        phosphorusKgDay: parseOsdsFluxKgDay(a.p_flux, effluentGpd, `${region.county} TMK ${t9 || t8} P`),
         osdsAcres: round(a.gisacres, 3),
       };
       if (t9) osdsByTmk9.set(t9, rec);
@@ -1019,6 +1039,7 @@ async function fetchRegion(region, allWwtps) {
       nitrogenKgDay: osds?.nitrogenKgDay ?? 0.14,
       phosphorusKgDay: osds?.phosphorusKgDay ?? 0.04,
       effluentSource: osds?.effluentGpd != null ? 'DOH OSDS' : 'Estimated (3-BR residential)',
+      nitrogenSource: osds?.nitrogenKgDay != null ? 'DOH OSDS' : 'Estimated (3-BR residential)',
       nearestSewerMainM,
       nearestSewerDiameterIn,
       nearestSewerOwner,
@@ -1073,6 +1094,7 @@ async function fetchRegion(region, allWwtps) {
   const ahupuaaCounts = {};
   let lotAreaMatched = 0;
   let osdsMatchedCount = 0;
+  let osdsNitrogenMatchedCount = 0;
   let totalEffluentGpd = 0;
   let totalNitrogenKgYr = 0;
 
@@ -1082,6 +1104,7 @@ async function fetchRegion(region, allWwtps) {
     ahupuaaCounts[c.ahupuaa] = (ahupuaaCounts[c.ahupuaa] || 0) + 1;
     if (c.lotAreaSqFt != null) lotAreaMatched++;
     if (c.effluentSource === 'DOH OSDS') osdsMatchedCount++;
+    if (c.nitrogenSource === 'DOH OSDS') osdsNitrogenMatchedCount++;
     totalEffluentGpd += c.effluentGpd || 0;
     totalNitrogenKgYr += (c.nitrogenKgDay || 0) * 365;
   }
@@ -1106,6 +1129,7 @@ async function fetchRegion(region, allWwtps) {
     ahupuaaCounts,
     lotAreaMatched,
     osdsMatchedCount,
+    osdsNitrogenMatchedCount,
     addressMatchedCount,
     sewerMainCount: sewerGeoFeatures.length,
     sewerWithin150mCount,
