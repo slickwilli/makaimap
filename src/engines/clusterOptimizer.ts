@@ -152,8 +152,8 @@ function splitOversizedComponent(members: CesspoolRecord[], maxSize: number): Ce
 }
 
 /**
- * Spatial graph optimizer that groups Windward Oʻahu cesspools by Ahupuaʻa into ranked
- * neighborhood cluster wastewater systems and real C&C Honolulu sewer main extensions.
+ * Spatial graph optimizer that groups Hawaiʻi cesspools by Ahupuaʻa into ranked
+ * neighborhood cluster wastewater systems and real county sewer main extensions.
  */
 export function runClusterOptimization(
   cesspools: CesspoolRecord[],
@@ -332,7 +332,7 @@ export function runClusterOptimization(
         : 'low_pressure_step';
 
     // Real Sewer Main Extension vs Decentralized Cluster Plant
-    // Uses exact sewer-main distance when available (Oʻahu), else WWTP proximity fallback
+    // Uses exact sewer-main distance when available (Oʻahu, Maui, Hawaiʻi County), else WWTP proximity fallback
     const hasRealSewerWithinReach = Number.isFinite(minSewerMainM) && minSewerMainM <= 450;
     const hasWwtpFallback =
       !Number.isFinite(minSewerMainM) && Number.isFinite(minWwtp) && minWwtp <= 1600 && count >= 14;
@@ -395,7 +395,7 @@ export function runClusterOptimization(
     if (strategy === 'sewer_extension' && Number.isFinite(minSewerMainM)) {
       const diaText = nearestSewerDia ? `${nearestSewerDia}″ ` : '';
       rationale.push(
-        `Just ${Math.round(minSewerMainM)} m (${Math.round(minSewerMainM * 3.28084)} ft) from an active ${diaText}C&C Honolulu sewer main—strong tie-in candidate.`
+        `Just ${Math.round(minSewerMainM)} m (${Math.round(minSewerMainM * 3.28084)} ft) from an active ${diaText}county sewer main—strong tie-in candidate.`
       );
     }
     if (savingsPct > 0) {

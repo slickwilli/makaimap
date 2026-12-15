@@ -16,7 +16,7 @@ function formatFeet(meters: number | null): string {
 
 /**
  * Evaluates a single Hawaiʻi TMK cesspool parcel against DOH HAR Title 11, Chapter 62
- * & Chapter 23 (UIC) wastewater rules using official Statewide & C&C Honolulu GIS attributes.
+ * & Chapter 23 (UIC) wastewater rules using official Statewide & County GIS attributes.
  */
 export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility {
   const checks: RuleCheck[] = [];
@@ -200,7 +200,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     });
   }
 
-  // 6. FEMA Flood Zone (Oʻahu DFIRM), Sea-Level Rise & Coastal SMA
+  // 6. FEMA Flood Zone (DFIRM), Sea-Level Rise & Coastal SMA
   if (cp.inSlr2030 || cp.inSlr2050) {
     checks.push({
       id: 'slr_flood_sma',
@@ -218,8 +218,8 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
       status: 'warn',
       measuredValue: `FEMA Zone ${cp.floodZone || 'X'}${cp.inSfha ? ' (SFHA)' : ''}${cp.inSma ? ' · SMA' : ''}`,
       detail: cp.inSfha
-        ? `Inside FEMA Special Flood Hazard Area (Zone ${cp.floodZone}). Tanks require buoyancy anchoring and elevated/watertight ATU controls${cp.inSma ? ', plus Honolulu DPP SMA review' : ''}.`
-        : 'Inside Honolulu Special Management Area (SMA). Conversion requires SMA exemption or minor permit review (~2–4 months).',
+        ? `Inside FEMA Special Flood Hazard Area (Zone ${cp.floodZone}). Tanks require buoyancy anchoring and elevated/watertight ATU controls${cp.inSma ? ', plus county SMA review' : ''}.`
+        : 'Inside the Coastal Special Management Area (SMA). Conversion requires county SMA exemption or minor permit review (~2–4 months).',
     });
   } else {
     checks.push({
@@ -272,12 +272,12 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
         cp.nearestWwtpM != null ? `${(cp.nearestWwtpM / 1000).toFixed(2)} km to WWTP` : 'Unsewered area',
       detail:
         cp.nearestWwtpName != null
-          ? `Nearest mapped facility: ${cp.nearestWwtpName}. Street-level sewer main GIS is currently mapped on Oʻahu; verify local sewer availability with your county wastewater division.`
+          ? `Nearest mapped facility: ${cp.nearestWwtpName}. Street-level sewer main GIS is mapped on Oʻahu, Maui, and Hawaiʻi Island (not yet published as polylines on Kauaʻi); verify local sewer availability with your county wastewater division.`
           : 'No mapped municipal sewer main on this island layer yet; confirm county sewer availability locally.',
     });
   }
 
-  // Site difficulty & Oʻahu 2026 cost multipliers
+  // Site difficulty & 2026 Hawaiʻi cost multipliers
   const slope = cp.slopeDeg ?? 0;
   const failCount = checks.filter((c) => c.status === 'fail').length;
   const warnCount = checks.filter((c) => c.status === 'warn').length;
@@ -366,7 +366,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     summary:
       atuVerdict === 'infeasible'
         ? 'Extreme coastal/lot-size limits make even an engineered ATU risky without an off-site cluster or sewer tie-in.'
-        : 'Higher-treatment individual system suited for tighter Windward lots, UIC aquifer zones, and reef protection.',
+        : 'Higher-treatment individual system suited for tighter Hawaiʻi lots, UIC aquifer zones, and reef protection.',
     blockers: atuBlockers,
     notes: atuNotes,
   };
@@ -394,7 +394,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     ],
   };
 
-  // Option 4: Direct / Extended Municipal Sewer Connection (using REAL C&C Honolulu Sewer Main distance!)
+  // Option 4: Direct / Extended Municipal Sewer Connection (using real County Sewer Main distance!)
   const sewerDirect = sewerM != null && sewerM <= 65;
   const sewerNear = sewerM != null && sewerM <= 300;
   const sewerLow = sewerDirect ? 18000 : sewerNear ? 24000 : 32000;
@@ -402,7 +402,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
 
   const sewerOption: SystemOptionEvaluation = {
     type: 'sewer_extension',
-    name: sewerDirect ? 'Direct C&C Honolulu Sewer Lateral Tie-In' : 'County Sewer Main Extension',
+    name: sewerDirect ? 'Direct County Sewer Lateral Tie-In' : 'County Sewer Main Extension',
     shortName: sewerDirect ? 'Direct Sewer Tie-In' : 'County Sewer Ext.',
     verdict: sewerDirect ? 'feasible' : sewerNear ? 'conditional' : 'infeasible',
     costLow: sewerLow,
@@ -412,13 +412,13 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     nitrogenRemovalPct: 90,
     timelineMonths: sewerDirect ? '4–9 mo' : '18–36 mo (group/CIP)',
     summary: sewerDirect
-      ? `Active ${sewerDia}City sewer main is just ${formatFeet(sewerM)} away—direct lateral tie-in is a top candidate if stub capacity is available.`
+      ? `Active ${sewerDia}county sewer main is just ${formatFeet(sewerM)} away—direct lateral tie-in is a top candidate if stub capacity is available.`
       : sewerNear
-        ? `Existing ${sewerDia}City sewer main is ${formatFeet(sewerM)} away—strong candidate for a shared neighbor lateral extension.`
-        : `Nearest mapped C&C sewer main is ${sewerM != null ? `${(sewerM / 1000).toFixed(2)} km` : '>1 km'} away; standalone connection is uneconomical without county CIP.`,
-    blockers: sewerNear ? [] : ['No C&C Honolulu sewer main within 300 m (~1,000 ft) service radius.'],
+        ? `Existing ${sewerDia}county sewer main is ${formatFeet(sewerM)} away—strong candidate for a shared neighbor lateral extension.`
+        : `Nearest mapped county sewer main is ${sewerM != null ? `${(sewerM / 1000).toFixed(2)} km` : '>1 km'} away; standalone connection is uneconomical without county CIP.`,
+    blockers: sewerNear ? [] : ['No mapped county sewer main within 300 m (~1,000 ft) service radius.'],
     notes: [
-      'Verify lateral stub & Wastewater System Facility Charge (WSFC) with C&C Honolulu Dept. of Environmental Services (ENV).',
+      'Verify lateral stub, hydraulic capacity, and sewer facility fees with your County Wastewater / Environmental Services division.',
       'Eliminates onsite disposal entirely—ideal for SLR, FEMA flood, and UIC aquifer zones.',
     ],
   };

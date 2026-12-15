@@ -54,7 +54,7 @@ export function AboutModal({ open, onClose, meta }: AboutModalProps) {
               <li><strong>Address Lookup:</strong> Honolulu DPP official Address Points + live Hawaiʻi-scoped ArcGIS World Geocoder for street-address-to-TMK conversion across all four counties.</li>
             </ul>
             <div className="text-[11px] text-slate-500 pt-1">
-              Last fetched: {new Date(meta.fetchedAt).toLocaleString()} · Designed to scale statewide to Kauaʻi, Maui Nui, and Hawaiʻi Island by adding region bounding boxes.
+              Last fetched: {new Date(meta.fetchedAt).toLocaleString()} · Covering all 4 major counties (Oʻahu, Kauaʻi, Maui, and Hawaiʻi Island) across 11 TMK-zone regions.
             </div>
           </div>
 
@@ -64,7 +64,7 @@ export function AboutModal({ open, onClose, meta }: AboutModalProps) {
               HAR Title 11, Chapter 62 &amp; Spatial MST Cluster Optimizer
             </h3>
             <p>
-              <strong>Parcel Screening:</strong> Evaluates every TMK against DOH HAR §11-62 rules—including the 10,000 sq ft minimum lot threshold, 3 ft vertical separation to seasonal groundwater, 100 ft coastal/stream setbacks, NRCS soil limitations, and Honolulu SMA / 2030–2050 SLR overlays.
+              <strong>Parcel Screening:</strong> Evaluates every TMK against DOH HAR §11-62 rules—including the 10,000 sq ft minimum lot threshold, 3 ft vertical separation to seasonal groundwater, 100 ft coastal/stream setbacks, NRCS soil limitations, and Coastal SMA / 2030–2050 SLR overlays.
             </p>
             <p>
               <strong>Cluster Optimization:</strong> Builds a spatial proximity graph across parcels, splits oversized groups into realistic neighborhood projects, computes a <strong>Minimum Spanning Tree (MST)</strong> (×1.22 routing factor) to estimate street/easement piping, selects Gravity vs. Low-Pressure STEP based on terrain relief, and ranks clusters by ROI combining Priority 1 urgency, tight-lot unlock rate, per-home savings, and 10-year $/kg nitrogen diverted.

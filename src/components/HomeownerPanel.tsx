@@ -434,7 +434,7 @@ export function HomeownerPanel({
         {/* Legal System Comparison */}
         <section className="space-y-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 px-0.5">
-            Conversion System Options (Oʻahu Benchmarks)
+            Conversion System Options (2026 Hawaiʻi Benchmarks)
           </h3>
           <div className="space-y-2">
             {feasibility.options.map((opt) => {

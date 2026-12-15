@@ -256,7 +256,7 @@ export function PlannerPanel({
             <strong>${config.targetBudgetMillions}M CWSRF / Green Fee Budget Impact:</strong>{' '}
             Funds the top <strong>{optimization.fundedClustersUnderBudget} ranked clusters</strong>, converting{' '}
             <strong>{optimization.fundedParcelsUnderBudget} homes</strong> and blocking{' '}
-            <strong>{optimization.fundedNitrogenDivertedKg.toLocaleString()} kg N/yr</strong> from Windward waters.
+            <strong>{optimization.fundedNitrogenDivertedKg.toLocaleString()} kg N/yr</strong> from local coastal &amp; groundwater.
           </div>
         </div>
 

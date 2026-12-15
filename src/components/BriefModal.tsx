@@ -324,7 +324,7 @@ export function BriefModal({ payload, onClose }: BriefModalProps) {
                 <p>
                   <strong>Recommended System:</strong>{' '}
                   {payload.cluster.strategy === 'sewer_extension'
-                    ? `C&C Honolulu Sewer Main Extension (${payload.cluster.minNearestSewerMainM != null ? `${payload.cluster.minNearestSewerMainM} m from active ${payload.cluster.nearestSewerDiameterIn ? `${payload.cluster.nearestSewerDiameterIn}″ ` : ''}sewer main` : 'adjacent sewer corridor'})`
+                    ? `County Sewer Main Extension (${payload.cluster.minNearestSewerMainM != null ? `${payload.cluster.minNearestSewerMainM} m from active ${payload.cluster.nearestSewerDiameterIn ? `${payload.cluster.nearestSewerDiameterIn}″ ` : ''}sewer main` : 'adjacent sewer corridor'})`
                     : 'Decentralized Neighborhood Cluster Treatment Plant (MBR / Advanced Media)'}
                 </p>
                 <p>
