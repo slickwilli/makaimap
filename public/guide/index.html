@@ -405,6 +405,49 @@
         gap: 1rem;
         margin-top: 0.6rem;
       }
+      .video-card {
+        background: var(--panel);
+        border: 1px solid rgba(45, 212, 191, 0.28);
+        border-radius: 16px;
+        overflow: hidden;
+        margin: 0 0 2rem;
+        box-shadow: 0 18px 45px rgba(0, 0, 0, 0.4);
+      }
+      .video-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.85rem 1.1rem;
+        border-bottom: 1px solid var(--border);
+        flex-wrap: wrap;
+      }
+      .video-card-title {
+        font-size: 0.92rem;
+        font-weight: 700;
+        color: #f8fafc;
+      }
+      .video-card-sub {
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+      .video-player {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #040d13;
+      }
+      .video-card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.65rem 1.1rem;
+        border-top: 1px solid var(--border);
+        font-size: 0.78rem;
+        color: var(--muted);
+        flex-wrap: wrap;
+      }
     </style>
   </head>
   <body>
@@ -415,6 +458,7 @@
           <span>MakaiMap</span>
         </a>
         <nav class="nav-links" aria-label="Guide navigation">
+          <a href="#video-overview">Video</a>
           <a href="#lookup">Lookup</a>
           <a href="#har-11-62">HAR 11-62 Rules</a>
           <a href="#financial-aid">2026 Aid</a>
@@ -437,9 +481,10 @@
         <p class="lead">
           A plain-English reference for Hawaiʻi homeowners, civil engineers, and local planners navigating the state's Act 125 (2050) cesspool conversion mandate, HAR Title 11 Chapter 62 lot rules, 2026 financial aid programs, and shared neighborhood cluster options.
         </p>
-        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;">
+        <div style="display: flex; flex-wrap: wrap; gap: 0.85rem; align-items: center;">
           <a href="/" class="btn">Look Up Your Address or TMK &rarr;</a>
-          <a href="/api/v1" style="font-size: 0.88rem; color: #7dd3fc;">Explore Open Data API (/api/v1)</a>
+          <a href="#video-overview" style="font-size: 0.88rem; color: #5eead4;">Watch 90-second overview</a>
+          <a href="/api/v1" style="font-size: 0.88rem; color: #7dd3fc;">Open Data API (/api/v1)</a>
         </div>
       </div>
 
@@ -459,6 +504,33 @@
         <div class="stat">
           <div class="stat-val">65,324</div>
           <div class="stat-lbl">Parcels above DOH UIC drinking-water line</div>
+        </div>
+      </div>
+
+      <div id="video-overview" class="video-card" aria-label="MakaiMap 90-second visual rundown">
+        <div class="video-card-head">
+          <div>
+            <div class="video-card-title">90-Second Visual Rundown: How MakaiMap Works</div>
+            <div class="video-card-sub">
+              Statewide GIS fusion, HAR 11-62 screening, 2026 aid, MST cluster optimization, and the open /api/v1 endpoint
+            </div>
+          </div>
+          <a href="/makaimap-rundown.mp4" style="font-size: 0.8rem; color: #5eead4;">Direct MP4 (6.7 MB)</a>
+        </div>
+        <video
+          class="video-player"
+          controls
+          playsinline
+          preload="metadata"
+          poster="/og-card.png"
+        >
+          <source src="/makaimap-rundown.mp4" type="video/mp4" />
+          Your browser does not support embedded MP4 playback. You can
+          <a href="/makaimap-rundown.mp4">download the video directly</a>.
+        </video>
+        <div class="video-card-foot">
+          <span>Runtime: 1:37 &middot; Illustrative parcel checks shown for explanation; real parcel data is loaded live on the map.</span>
+          <a href="https://github.com/slickwilli/makaimap/blob/main/docs/MakaiMap_Technical_White_Paper.pdf" target="_blank" rel="noreferrer">Read Technical White Paper (PDF) &rarr;</a>
         </div>
       </div>
 
