@@ -9,15 +9,18 @@ import {
   computeScenarioClusterCapital,
 } from '../sensitivity';
 import {
+  ASSUMED_ANNUAL_INFLATION_RATE,
   BASE_ROUTING_TORTUOSITY_FACTOR,
   CLUSTER_SMA_PERMIT_ALLOWANCE,
   COUNTY_ANNUAL_SEWER_UTILITY_USD,
+  COUNTY_SEWER_SCHEDULES,
   DECENTRALIZED_PLANT_FIXED_COST,
   DECENTRALIZED_PLANT_PER_HOME_COST,
   ENGINEERING_CONTINGENCY_MULTIPLIER,
   GRAVITY_HOOKUP_COST_PER_HOME,
   GRAVITY_PIPE_UNIT_COST_PER_M,
   LIFECYCLE_HORIZON_YEARS,
+  REPLACEMENT_SCHEDULES_BY_CASE,
   REPLACEMENT_SCHEDULE_ATU,
   SEWER_TIEIN_FIXED_COST,
   SEWER_TIEIN_PER_HOME_FEE,
@@ -26,6 +29,8 @@ import {
   SEWER_TRUNK_UNIT_COST_PER_M,
   STEP_HOOKUP_COST_PER_HOME,
   STEP_PIPE_UNIT_COST_PER_M,
+  computeMonthlySewerBillUsd,
+  computeSewerUtilityPvPerHome,
   presentValueAnnuityFactor,
   presentValueReplacementSchedule,
 } from '../costConstants';
@@ -293,23 +298,53 @@ describe('Cluster Cost Sensitivity Engine', () => {
     expect(Math.abs(doubleNonPipeCap - baseCap - expectedNonPipeDelta)).toBeLessThanOrEqual(1);
   });
 
-  it('applies county-specific sewer rates and 30-year replacement schedules in lifecycle NPC', () => {
+  it('verifies primary-source county sewer schedules, nominal-to-real escalation, balanced replacement cases, and 3-part delta accounting', () => {
+    // Honolulu ENV exact sample bill verification (Jul 1, 2026: 6 kgal -> $107.42, 9 kgal -> $131.08; Jul 1, 2031: 6 kgal -> $164.47)
+    const hon = COUNTY_SEWER_SCHEDULES.Honolulu;
+    expect(computeMonthlySewerBillUsd(hon, hon.adoptedSteps[0], 6)).toBe(107.42);
+    expect(computeMonthlySewerBillUsd(hon, hon.adoptedSteps[0], 9)).toBe(131.08);
+    expect(computeMonthlySewerBillUsd(hon, hon.adoptedSteps[5], 6)).toBe(164.47);
+
+    // Maui FY2027 Appendix B ($61 + $4.75/kgal capped at 9 kgal -> $89.50 at 6 kgal, $103.75 at 9+ kgal)
+    const maui = COUNTY_SEWER_SCHEDULES.Maui;
+    expect(computeMonthlySewerBillUsd(maui, maui.adoptedSteps[0], 6)).toBe(89.5);
+    expect(computeMonthlySewerBillUsd(maui, maui.adoptedSteps[0], 9)).toBe(103.75);
+    expect(computeMonthlySewerBillUsd(maui, maui.adoptedSteps[0], 15)).toBe(103.75);
+
+    // Kauaʻi Bill 2874 flat ($91 FY27, $101 FY28) & Hawaiʻi County ($52 active, Bill 183 $63->$125)
+    expect(COUNTY_SEWER_SCHEDULES.Kauai.adoptedSteps[0].monthlyBaseUsd).toBe(91);
+    expect(COUNTY_SEWER_SCHEDULES.Kauai.adoptedSteps[1].monthlyBaseUsd).toBe(101);
+    expect(COUNTY_SEWER_SCHEDULES.Hawaii.adoptedSteps[0].monthlyBaseUsd).toBe(52);
+    expect(COUNTY_SEWER_SCHEDULES.Hawaii.proposedSteps?.[5].monthlyBaseUsd).toBe(125);
+
+    // Scheduled escalation exceeds flat rates in real terms when nominal increases exceed 2.5% CPI
+    expect(ASSUMED_ANNUAL_INFLATION_RATE).toBe(0.025);
+    const honFlatPv = computeSewerUtilityPvPerHome({ county: 'Honolulu', ratePath: 'flat_rates', discountRate: 0.03 });
+    const honSchedPv = computeSewerUtilityPvPerHome({ county: 'Honolulu', ratePath: 'scheduled_escalation', discountRate: 0.03 });
+    const honEsc1Pv = computeSewerUtilityPvPerHome({ county: 'Honolulu', ratePath: 'scheduled_escalation', discountRate: 0.03, postScheduleRealEscalation: 0.01 });
+    expect(honSchedPv).toBeGreaterThan(honFlatPv);
+    expect(honEsc1Pv).toBeGreaterThan(honSchedPv);
+
+    const biHeldPv = computeSewerUtilityPvPerHome({ county: 'Hawaii', ratePath: 'scheduled_escalation', discountRate: 0.03 });
+    const biBill183Pv = computeSewerUtilityPvPerHome({ county: 'Hawaii', ratePath: 'scheduled_with_bill183', discountRate: 0.03 });
+    expect(biBill183Pv).toBeGreaterThan(biHeldPv);
+
+    // County-specific feasibility O&M & replacement ordering (low < mid < high)
     const oahuSewerLot: CesspoolRecord = { ...sampleTightCoastal, tmk: '141016018', nearestSewerMainM: 35 };
     const bigIslandSewerLot: CesspoolRecord = { ...sampleTightCoastal, tmk: '322016018', nearestSewerMainM: 35 };
-    const oahuFeas = evaluateParcelFeasibility(oahuSewerLot);
-    const biFeas = evaluateParcelFeasibility(bigIslandSewerLot);
-    expect(oahuFeas.recommendedIndividual.annualOmCost).toBe(COUNTY_ANNUAL_SEWER_UTILITY_USD.Honolulu);
-    expect(biFeas.recommendedIndividual.annualOmCost).toBe(COUNTY_ANNUAL_SEWER_UTILITY_USD.Hawaii);
-    expect(oahuFeas.recommendedIndividual.annualOmCost).toBeGreaterThan(
-      biFeas.recommendedIndividual.annualOmCost
+    expect(evaluateParcelFeasibility(oahuSewerLot).recommendedIndividual.annualOmCost).toBe(
+      COUNTY_ANNUAL_SEWER_UTILITY_USD.Honolulu
     );
-
-    const atuRepl0 = presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0, 30);
-    const atuRepl3 = presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0.03, 30);
-    const atuRepl5 = presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0.05, 30);
-    expect(atuRepl0).toBe(8000);
-    expect(atuRepl3).toBeLessThan(atuRepl0);
-    expect(atuRepl5).toBeLessThan(atuRepl3);
+    expect(evaluateParcelFeasibility(bigIslandSewerLot).recommendedIndividual.annualOmCost).toBe(
+      COUNTY_ANNUAL_SEWER_UTILITY_USD.Hawaii
+    );
+    expect(presentValueReplacementSchedule(REPLACEMENT_SCHEDULES_BY_CASE.low.clusterStepPerHome, 0)).toBeLessThan(
+      presentValueReplacementSchedule(REPLACEMENT_SCHEDULES_BY_CASE.mid.clusterStepPerHome, 0)
+    );
+    expect(presentValueReplacementSchedule(REPLACEMENT_SCHEDULES_BY_CASE.mid.clusterStepPerHome, 0)).toBeLessThan(
+      presentValueReplacementSchedule(REPLACEMENT_SCHEDULES_BY_CASE.high.clusterStepPerHome, 0)
+    );
+    expect(presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0, 30)).toBe(8000);
   });
 
   it('emits corner/central/symmetric scenarios, 30-yr lifecycle NPC at 0%/3%/5%, robustness tiers, and deterministic Monte Carlo', () => {
@@ -373,6 +408,17 @@ describe('Cluster Cost Sensitivity Engine', () => {
     const tierSum = Object.values(sensA.robustnessCounts).reduce((a, b) => a + b, 0);
     expect(tierSum).toBe(opt.clusters.length);
     expect(opt.clusters[0].savingScenarioIds.length).toBeGreaterThan(0);
+
+    // Item 5 lifecycle sensitivity matrix & exact 3-part delta accounting
+    expect(sensA.lifecycleAnalysis.matrixAt3Pct.length).toBe(9);
+    for (const row of sensA.lifecycleAnalysis.matrixAt3Pct) {
+      expect(row.sewerBillsDeltaUsd + row.omServiceDeltaUsd + row.replacementDeltaUsd).toBe(
+        row.lifecycleMinusCapitalDeltaUsd
+      );
+      expect(row.baseMidpointCapitalSavingsUsd + row.lifecycleMinusCapitalDeltaUsd).toBe(
+        row.baseMidpointNpcSavingsUsd
+      );
+    }
   });
 });
 

@@ -12,26 +12,33 @@ import type {
 import {
   ANNUAL_OM_CLUSTER_PER_HOME,
   ANNUAL_OM_CONVENTIONAL_SEPTIC,
+  ASSUMED_ANNUAL_INFLATION_RATE,
   BASE_ROUTING_TORTUOSITY_FACTOR,
   CENTRAL_LAND_RME_ADDER_PER_HOME,
+  COUNTY_SEWER_SCHEDULES,
+  DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
   DEFAULT_REAL_DISCOUNT_RATE,
+  DEFAULT_SEWER_USAGE_BENCHMARK,
   LIFECYCLE_HORIZON_YEARS,
   MODERATE_LAND_RME_ADDER_PER_HOME,
   MONTE_CARLO_DISTRIBUTIONS,
   MONTE_CARLO_DRAWS,
   MONTE_CARLO_SEED,
-  REPLACEMENT_SCHEDULE_ATU,
-  REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME,
-  REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME,
-  REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC,
-  REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME,
+  POST_SCHEDULE_REAL_ESCALATION_RATES,
+  REPLACEMENT_SCHEDULES_BY_CASE,
   SENSITIVITY_DISCOUNT_RATES,
   SEVERE_LAND_RME_ADDER_PER_HOME,
   SEWER_TRUNK_TORTUOSITY_FACTOR,
+  SEWER_USAGE_BENCHMARKS_KGAL,
+  computeMonthlySewerBillUsd,
+  computeSewerUtilityPvPerHome,
   countyFromTmk,
   getCountyAnnualSewerUtility,
   presentValueAnnuityFactor,
   presentValueReplacementSchedule,
+  type ReplacementCaseId,
+  type SewerRatePathId,
+  type SewerUsageBenchmarkId,
   type TriangularRange,
 } from './costConstants';
 
@@ -106,6 +113,79 @@ export interface MonteCarloSummary {
   >;
 }
 
+export interface LifecycleDeltaBreakdown {
+  /** Total (Lifecycle NPC savings - Capital savings); equals sewerBillsDeltaUsd + omServiceDeltaUsd + replacementDeltaUsd. */
+  lifecycleMinusCapitalDeltaUsd: number;
+  /** Standalone direct sewer PV minus cluster sewer-extension bills PV. */
+  sewerBillsDeltaUsd: number;
+  /** Standalone non-sewer O&M PV (ATU + septic) minus decentralized cluster O&M PV. */
+  omServiceDeltaUsd: number;
+  /** Standalone equipment replacement PV minus cluster equipment replacement PV. */
+  replacementDeltaUsd: number;
+}
+
+export interface LifecycleMatrixRow extends LifecycleDeltaBreakdown {
+  ratePath: SewerRatePathId;
+  ratePathLabel: string;
+  replacementCase: ReplacementCaseId;
+  usageBenchmark: SewerUsageBenchmarkId;
+  postScheduleRealEscalation: number;
+  discountRate: number;
+  baseMidpointCapitalSavingsUsd: number;
+  baseMidpointNpcSavingsUsd: number;
+  centralBenchmarkCapitalSavingsUsd: number;
+  centralBenchmarkNpcSavingsUsd: number;
+}
+
+export interface LifecycleSliceBreakdown extends LifecycleDeltaBreakdown {
+  key: string;
+  label: string;
+  ratePath: SewerRatePathId;
+  clusterCount: number;
+  sewerExtClusterCount: number;
+  decentralizedClusterCount: number;
+  parcelCount: number;
+  baseCapitalSavingsUsd: number;
+  baseNpcSavingsUsd: number;
+  centralCapitalSavingsUsd: number;
+  centralNpcSavingsUsd: number;
+}
+
+export interface LifecycleSensitivityAnalysis {
+  discountRate: number;
+  horizonYears: number;
+  assumedAnnualInflationRate: number;
+  defaultUsageBenchmark: SewerUsageBenchmarkId;
+  defaultUsageKgalPerMo: number;
+  defaultRatePath: SewerRatePathId;
+  defaultReplacementCase: ReplacementCaseId;
+  defaultPostScheduleRealEscalation: number;
+  countyYear1MonthlyBillsUsd: Record<
+    HawaiiCounty,
+    { low4Kgal: number; median6Kgal: number; high9Kgal: number; sourceUrl: string; retrievedDate: string }
+  >;
+  /** Item 5 core matrix: flat_rates / scheduled_escalation / scheduled_with_bill183 × low / mid / high replacement at 3% (median 6 kgal, 0% post-schedule real esc). */
+  matrixAt3Pct: LifecycleMatrixRow[];
+  /** Low (4 kgal), median (6 kgal), high (9 kgal) usage benchmark sensitivity at 3% (mid replacement). */
+  usageBenchmarkRowsAt3Pct: LifecycleMatrixRow[];
+  /** Post-schedule real escalation (0%, 1%, 2%) sensitivity at 3% (mid replacement, median 6 kgal). */
+  postScheduleEscalationRowsAt3Pct: LifecycleMatrixRow[];
+  /** Split by cluster strategy (sewer_extension vs decentralized_cluster) for scheduled_escalation and scheduled_with_bill183 (mid replacement, 6 kgal, 3%). */
+  byClusterTypeAt3Pct: LifecycleSliceBreakdown[];
+  /** Split by county (Honolulu, Maui, Kauai, Hawaii) for scheduled_escalation and scheduled_with_bill183 (mid replacement, 6 kgal, 3%). */
+  byCountyAt3Pct: LifecycleSliceBreakdown[];
+  /** Min..max range across the core 3x3 Item 5 matrix (flat / adopted / Bill 183 × low / high replacement). */
+  coreRangeAt3Pct: {
+    baseMidpointNpcMinUsd: number;
+    baseMidpointNpcMaxUsd: number;
+    centralBenchmarkNpcMinUsd: number;
+    centralBenchmarkNpcMaxUsd: number;
+    replacementDeltaLowUsd: number;
+    replacementDeltaMidUsd: number;
+    replacementDeltaHighUsd: number;
+  };
+}
+
 export interface StatewideSensitivitySummary {
   clusteredParcels: number;
   clusterCount: number;
@@ -122,7 +202,14 @@ export interface StatewideSensitivitySummary {
   robustnessCounts: Record<ClusterRobustnessTier, number>;
   scenarios: SensitivityScenarioResult[];
   monteCarlo: MonteCarloSummary;
+  lifecycleAnalysis: LifecycleSensitivityAnalysis;
 }
+
+export const SEWER_RATE_PATH_LABELS: Record<SewerRatePathId, string> = {
+  flat_rates: 'Flat FY2027 Rates (0% real)',
+  scheduled_escalation: 'Adopted Multi-Year Schedules (2.5% CPI defl.)',
+  scheduled_with_bill183: 'Adopted Schedules + Proposed Hawaiʻi Co. Bill 183',
+};
 
 export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
   {
@@ -138,7 +225,7 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: SEVERE_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Corner case (pessimistic stress): low-end standalone vs. 1.45× effective routing tortuosity on BOTH collection pipe (from 1.22×) and sewer trunk (from 1.15×), +25% pipe cost, +15% plant/hookup, and +$8.5k/home land/easement/RME placeholder.',
+      'Corner case (pessimistic stress): low-end standalone vs. 1.45× effective routing tortuosity on BOTH collection pipe (from 1.22×) and sewer trunk (from 1.15×), +25% pipe cost, +15% plant/hookup, and +$8.5k/home land/easement/RME placeholder. O&M/sewer rates are not stressed here (see lifecycleAnalysis for rate/replacement range).',
   },
   {
     id: 'moderate_stress',
@@ -153,7 +240,7 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: MODERATE_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Corner case (downside stress): low-end standalone vs. 1.35× effective routing tortuosity on BOTH collection pipe and sewer trunk, +15% pipe cost, +5% plant/hookup, and +$5k/home land/easement/RME placeholder.',
+      'Corner case (downside stress): low-end standalone vs. 1.35× effective routing tortuosity on BOTH collection pipe and sewer trunk, +15% pipe cost, +5% plant/hookup, and +$5k/home land/easement/RME placeholder. O&M/sewer rates are not stressed here.',
   },
   {
     id: 'all_conventional_counterfactual',
@@ -297,13 +384,14 @@ export function computeScenarioClusterCapital(
   );
 }
 
-/** Annual cluster O&M cost per home using sourced county sewer schedules for sewer extensions. */
+/** Annual Year-1 cluster O&M cost per home using sourced county sewer schedules for sewer extensions. */
 export function getClusterAnnualOmPerHome(
   strategy: ClusterStrategy,
-  county: HawaiiCounty
+  county: HawaiiCounty,
+  usageBenchmark: SewerUsageBenchmarkId = DEFAULT_SEWER_USAGE_BENCHMARK
 ): number {
   return strategy === 'sewer_extension'
-    ? getCountyAnnualSewerUtility(county)
+    ? getCountyAnnualSewerUtility(county, usageBenchmark)
     : ANNUAL_OM_CLUSTER_PER_HOME;
 }
 
@@ -311,23 +399,17 @@ export function getClusterAnnualOmPerHome(
 export function getStandaloneReplacementPv(
   systemType: SystemType,
   discountRate: number,
+  replacementCase: ReplacementCaseId = 'mid',
   horizonYears: number = LIFECYCLE_HORIZON_YEARS
 ): number {
+  const sched = REPLACEMENT_SCHEDULES_BY_CASE[replacementCase];
   if (systemType === 'atu') {
-    return presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, discountRate, horizonYears);
+    return presentValueReplacementSchedule(sched.atu, discountRate, horizonYears);
   }
   if (systemType === 'conventional_septic') {
-    return presentValueReplacementSchedule(
-      REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC,
-      discountRate,
-      horizonYears
-    );
+    return presentValueReplacementSchedule(sched.conventionalSeptic, discountRate, horizonYears);
   }
-  return presentValueReplacementSchedule(
-    REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME,
-    discountRate,
-    horizonYears
-  );
+  return presentValueReplacementSchedule(sched.sewerExtensionPerHome, discountRate, horizonYears);
 }
 
 /** Present value of 30-yr per-home mechanical replacement cycles for a cluster system. */
@@ -335,25 +417,24 @@ export function getClusterReplacementPvPerHome(
   strategy: ClusterStrategy,
   collectionTech: CollectionTech,
   discountRate: number,
+  replacementCase: ReplacementCaseId = 'mid',
   horizonYears: number = LIFECYCLE_HORIZON_YEARS
 ): number {
+  const sched = REPLACEMENT_SCHEDULES_BY_CASE[replacementCase];
   if (strategy === 'sewer_extension') {
-    return presentValueReplacementSchedule(
-      REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME,
-      discountRate,
-      horizonYears
-    );
+    return presentValueReplacementSchedule(sched.sewerExtensionPerHome, discountRate, horizonYears);
   }
-  const schedule =
+  const list =
     collectionTech === 'low_pressure_step'
-      ? REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME
-      : REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME;
-  return presentValueReplacementSchedule(schedule, discountRate, horizonYears);
+      ? sched.clusterStepPerHome
+      : sched.clusterGravityPerHome;
+  return presentValueReplacementSchedule(list, discountRate, horizonYears);
 }
 
 /**
- * Evaluates a single cluster across all default sensitivity scenarios to assign
- * its robustness tier, list of saving scenarios, and base 30-yr lifecycle savings (3%).
+ * Evaluates a single cluster across all default capital sensitivity scenarios to assign
+ * its capital robustness tier, list of saving scenarios, and 30-yr lifecycle savings (3%,
+ * adopted scheduled escalation at median 6 kgal usage, mid replacement).
  */
 export function evaluateSingleClusterRobustness(args: {
   breakdown: ClusterCostBreakdown;
@@ -365,7 +446,8 @@ export function evaluateSingleClusterRobustness(args: {
   standaloneMidUsd: number;
   standaloneHighUsd: number;
   standaloneConvMidUsd: number;
-  standaloneAnnualOmUsd: number;
+  standaloneNonSewerAnnualOmUsd: number;
+  standaloneDirectSewerCount: number;
   standaloneReplacementPv3Usd: number;
 }): {
   robustnessTier: ClusterRobustnessTier;
@@ -402,6 +484,16 @@ export function evaluateSingleClusterRobustness(args: {
   }
 
   const pv3 = presentValueAnnuityFactor(DEFAULT_REAL_DISCOUNT_RATE, LIFECYCLE_HORIZON_YEARS);
+  const sewerBillPv3PerHome = computeSewerUtilityPvPerHome({
+    county: args.county,
+    ratePath: 'scheduled_escalation',
+    usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+    discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+    postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+    inflationRate: ASSUMED_ANNUAL_INFLATION_RATE,
+    horizonYears: LIFECYCLE_HORIZON_YEARS,
+  });
+
   const baseClusterCap = computeScenarioClusterCapital(args.breakdown, args.parcelCount, {
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
     trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
@@ -410,17 +502,28 @@ export function evaluateSingleClusterRobustness(args: {
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: 0,
   });
-  const clusterAnnualOm = getClusterAnnualOmPerHome(args.strategy, args.county) * args.parcelCount;
+
+  const standaloneSewerPv3 = args.standaloneDirectSewerCount * sewerBillPv3PerHome;
+  const standaloneNonSewerOmPv3 = args.standaloneNonSewerAnnualOmUsd * pv3;
+  const clusterOmOrSewerPv3 =
+    args.strategy === 'sewer_extension'
+      ? args.parcelCount * sewerBillPv3PerHome
+      : args.parcelCount * ANNUAL_OM_CLUSTER_PER_HOME * pv3;
   const clusterReplPv3 =
     getClusterReplacementPvPerHome(
       args.strategy,
       args.collectionTech,
       DEFAULT_REAL_DISCOUNT_RATE,
+      'mid',
       LIFECYCLE_HORIZON_YEARS
     ) * args.parcelCount;
+
   const standaloneNpc3 =
-    args.standaloneMidUsd + args.standaloneAnnualOmUsd * pv3 + args.standaloneReplacementPv3Usd;
-  const clusterNpc3 = baseClusterCap + clusterAnnualOm * pv3 + clusterReplPv3;
+    args.standaloneMidUsd +
+    standaloneSewerPv3 +
+    standaloneNonSewerOmPv3 +
+    args.standaloneReplacementPv3Usd;
+  const clusterNpc3 = baseClusterCap + clusterOmOrSewerPv3 + clusterReplPv3;
 
   return {
     robustnessTier,
@@ -429,7 +532,7 @@ export function evaluateSingleClusterRobustness(args: {
   };
 }
 
-// Deterministic Mulberry32 PRNG for reproducible Monte Carlo simulation
+// Deterministic Mulberry32 PRNG for reproducible parameter-sweep simulation
 function createMulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -471,6 +574,135 @@ function summarizeDraws(sorted: number[]): MonteCarloMetricSummary {
   };
 }
 
+interface ClusterPrecomputedMetrics {
+  county: HawaiiCounty;
+  strategy: ClusterStrategy;
+  collectionTech: CollectionTech;
+  parcelCount: number;
+  atuCount: number;
+  convCount: number;
+  directSewerCount: number;
+  standaloneNonSewerAnnualOm: number;
+  baseCapitalSavingsUsd: number;
+  centralCapitalSavingsUsd: number;
+}
+
+function evaluateLifecycleGroup(
+  items: ClusterPrecomputedMetrics[],
+  opts: {
+    ratePath: SewerRatePathId;
+    replacementCase: ReplacementCaseId;
+    usageBenchmark: SewerUsageBenchmarkId;
+    postScheduleRealEscalation: number;
+    discountRate: number;
+  }
+): {
+  baseCapitalSavingsUsd: number;
+  centralCapitalSavingsUsd: number;
+  sewerBillsDeltaUsd: number;
+  omServiceDeltaUsd: number;
+  replacementDeltaUsd: number;
+  lifecycleMinusCapitalDeltaUsd: number;
+  baseNpcSavingsUsd: number;
+  centralNpcSavingsUsd: number;
+} {
+  const pvAnnuity = presentValueAnnuityFactor(opts.discountRate, LIFECYCLE_HORIZON_YEARS);
+  const sewerPvByCounty: Record<HawaiiCounty, number> = {
+    Honolulu: computeSewerUtilityPvPerHome({
+      county: 'Honolulu',
+      ratePath: opts.ratePath,
+      usageBenchmark: opts.usageBenchmark,
+      discountRate: opts.discountRate,
+      postScheduleRealEscalation: opts.postScheduleRealEscalation,
+    }),
+    Maui: computeSewerUtilityPvPerHome({
+      county: 'Maui',
+      ratePath: opts.ratePath,
+      usageBenchmark: opts.usageBenchmark,
+      discountRate: opts.discountRate,
+      postScheduleRealEscalation: opts.postScheduleRealEscalation,
+    }),
+    Kauai: computeSewerUtilityPvPerHome({
+      county: 'Kauai',
+      ratePath: opts.ratePath,
+      usageBenchmark: opts.usageBenchmark,
+      discountRate: opts.discountRate,
+      postScheduleRealEscalation: opts.postScheduleRealEscalation,
+    }),
+    Hawaii: computeSewerUtilityPvPerHome({
+      county: 'Hawaii',
+      ratePath: opts.ratePath,
+      usageBenchmark: opts.usageBenchmark,
+      discountRate: opts.discountRate,
+      postScheduleRealEscalation: opts.postScheduleRealEscalation,
+    }),
+  };
+
+  const atuRepl = getStandaloneReplacementPv('atu', opts.discountRate, opts.replacementCase);
+  const convRepl = getStandaloneReplacementPv(
+    'conventional_septic',
+    opts.discountRate,
+    opts.replacementCase
+  );
+  const stepRepl = getClusterReplacementPvPerHome(
+    'decentralized_cluster',
+    'low_pressure_step',
+    opts.discountRate,
+    opts.replacementCase
+  );
+  const gravRepl = getClusterReplacementPvPerHome(
+    'decentralized_cluster',
+    'gravity_sewer',
+    opts.discountRate,
+    opts.replacementCase
+  );
+
+  let baseCapSav = 0;
+  let centralCapSav = 0;
+  let sewerBillsDelta = 0;
+  let omServiceDelta = 0;
+  let replacementDelta = 0;
+
+  for (const it of items) {
+    baseCapSav += it.baseCapitalSavingsUsd;
+    centralCapSav += it.centralCapitalSavingsUsd;
+
+    const sewerPv = sewerPvByCounty[it.county];
+    const standSewerPv = it.directSewerCount * sewerPv;
+    const clustSewerPv = it.strategy === 'sewer_extension' ? it.parcelCount * sewerPv : 0;
+    sewerBillsDelta += standSewerPv - clustSewerPv;
+
+    const standOmPv = it.standaloneNonSewerAnnualOm * pvAnnuity;
+    const clustOmPv =
+      it.strategy === 'decentralized_cluster'
+        ? it.parcelCount * ANNUAL_OM_CLUSTER_PER_HOME * pvAnnuity
+        : 0;
+    omServiceDelta += standOmPv - clustOmPv;
+
+    const standReplPv = it.atuCount * atuRepl + it.convCount * convRepl;
+    const clustReplPv =
+      it.strategy === 'sewer_extension'
+        ? 0
+        : it.parcelCount * (it.collectionTech === 'low_pressure_step' ? stepRepl : gravRepl);
+    replacementDelta += standReplPv - clustReplPv;
+  }
+
+  const rSewer = Math.round(sewerBillsDelta);
+  const rOm = Math.round(omServiceDelta);
+  const rRepl = Math.round(replacementDelta);
+  const delta = rSewer + rOm + rRepl;
+  return {
+    baseCapitalSavingsUsd: Math.round(baseCapSav),
+    centralCapitalSavingsUsd: Math.round(centralCapSav),
+    sewerBillsDeltaUsd: rSewer,
+    omServiceDeltaUsd: rOm,
+    replacementDeltaUsd: rRepl,
+    lifecycleMinusCapitalDeltaUsd: delta,
+    baseNpcSavingsUsd: Math.round(baseCapSav) + delta,
+    centralNpcSavingsUsd: Math.round(centralCapSav) + delta,
+  };
+}
+
 export function computeClusterSensitivity(
   inputs: Array<{
     cesspools: CesspoolRecord[];
@@ -493,26 +725,48 @@ export function computeClusterSensitivity(
     does_not_save_base: 0,
   };
 
-  // Pre-aggregate linear statewide totals for fast Monte Carlo draws
+  // Pre-aggregate linear statewide totals for fast parameter-sweep draws
   let sumStandaloneLow = 0;
   let sumStandaloneMid = 0;
   let sumStandaloneHigh = 0;
-  let sumStandaloneAnnualOm = 0;
-  let sumClusterAnnualOm = 0;
   let sumCollectionPipeWithEng = 0;
   let sumTrunkPipeWithEng = 0;
   let sumNonPipeWithEng = 0;
 
+  // Default lifecycle assumptions for main scenario table & parameter sweep:
+  // adopted multi-year rate schedules (2.5% CPI defl., 0% post-schedule real esc), 6 kgal median usage, mid replacement
   const pvFactors = SENSITIVITY_DISCOUNT_RATES.map((rate) => ({
     rate,
     pv: presentValueAnnuityFactor(rate, LIFECYCLE_HORIZON_YEARS),
-    convReplPv: presentValueReplacementSchedule(
-      REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC,
-      rate,
-      LIFECYCLE_HORIZON_YEARS
-    ),
-    sumStandaloneReplPv: 0,
-    sumClusterReplPv: 0,
+    sewerPvByCounty: {
+      Honolulu: computeSewerUtilityPvPerHome({
+        county: 'Honolulu',
+        ratePath: 'scheduled_escalation',
+        usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+        discountRate: rate,
+      }),
+      Maui: computeSewerUtilityPvPerHome({
+        county: 'Maui',
+        ratePath: 'scheduled_escalation',
+        usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+        discountRate: rate,
+      }),
+      Kauai: computeSewerUtilityPvPerHome({
+        county: 'Kauai',
+        ratePath: 'scheduled_escalation',
+        usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+        discountRate: rate,
+      }),
+      Hawaii: computeSewerUtilityPvPerHome({
+        county: 'Hawaii',
+        ratePath: 'scheduled_escalation',
+        usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+        discountRate: rate,
+      }),
+    } as Record<HawaiiCounty, number>,
+    convReplPv: getStandaloneReplacementPv('conventional_septic', rate, 'mid'),
+    sumStandaloneLifecycleNonCap: 0,
+    sumClusterLifecycleNonCap: 0,
   }));
 
   const accum = specs.map((spec) => ({
@@ -530,6 +784,15 @@ export function computeClusterSensitivity(
     })),
   }));
 
+  const centralSpec =
+    specs.find((s) => s.id === 'central_realistic') ??
+    DEFAULT_SENSITIVITY_SCENARIOS.find((s) => s.id === 'central_realistic')!;
+  const baseSpec =
+    specs.find((s) => s.id === 'base_midpoint') ??
+    DEFAULT_SENSITIVITY_SCENARIOS.find((s) => s.id === 'base_midpoint')!;
+
+  const clusterMetricsList: ClusterPrecomputedMetrics[] = [];
+
   for (const { cesspools, feasibilityById, clusters } of inputs) {
     const cpById = new Map(cesspools.map((c) => [c.id, c]));
 
@@ -541,9 +804,11 @@ export function computeClusterSensitivity(
       let clMid = 0;
       let clHigh = 0;
       let clConvMid = 0;
-      let clStandAnnualOm = 0;
+      let clNonSewerAnnualOm = 0;
       let clConvAnnualOm = 0;
-      const clStandReplByRate = pvFactors.map(() => 0);
+      let clAtuCount = 0;
+      let clConvCount = 0;
+      let clDirectSewerCount = 0;
       let firstTmk = '';
 
       for (const pid of cl.parcelIds) {
@@ -554,22 +819,22 @@ export function computeClusterSensitivity(
         clusteredParcels++;
 
         const rec = feas.recommendedIndividual;
-        if (rec.type === 'conventional_septic') convCount++;
-        else if (rec.type === 'atu') atuCount++;
-        else if (rec.type === 'sewer_extension') sewerCount++;
+        if (rec.type === 'conventional_septic') {
+          convCount++;
+          clConvCount++;
+          clNonSewerAnnualOm += rec.annualOmCost;
+        } else if (rec.type === 'atu') {
+          atuCount++;
+          clAtuCount++;
+          clNonSewerAnnualOm += rec.annualOmCost;
+        } else if (rec.type === 'sewer_extension') {
+          sewerCount++;
+          clDirectSewerCount++;
+        }
 
         clLow += rec.costLow;
         clMid += rec.costMid;
         clHigh += rec.costHigh;
-        clStandAnnualOm += rec.annualOmCost;
-
-        for (let rIdx = 0; rIdx < pvFactors.length; rIdx++) {
-          clStandReplByRate[rIdx] += getStandaloneReplacementPv(
-            rec.type,
-            pvFactors[rIdx].rate,
-            LIFECYCLE_HORIZON_YEARS
-          );
-        }
 
         const convOpt = feas.options.find((o) => o.type === 'conventional_septic');
         clConvMid += convOpt ? convOpt.costMid : 30500;
@@ -577,18 +842,49 @@ export function computeClusterSensitivity(
       }
 
       const county = countyFromTmk(firstTmk);
-      const clClusterAnnualOm = getClusterAnnualOmPerHome(cl.strategy, county) * cl.parcelCount;
-      const clClusterReplByRate = pvFactors.map(
-        ({ rate }) =>
-          getClusterReplacementPvPerHome(cl.strategy, cl.collectionTech, rate, LIFECYCLE_HORIZON_YEARS) *
-          cl.parcelCount
+      const baseClusterCap = computeScenarioClusterCapital(cl.costBreakdown, cl.parcelCount, baseSpec);
+      const centralClusterCap = computeScenarioClusterCapital(
+        cl.costBreakdown,
+        cl.parcelCount,
+        centralSpec
       );
+
+      clusterMetricsList.push({
+        county,
+        strategy: cl.strategy,
+        collectionTech: cl.collectionTech,
+        parcelCount: cl.parcelCount,
+        atuCount: clAtuCount,
+        convCount: clConvCount,
+        directSewerCount: clDirectSewerCount,
+        standaloneNonSewerAnnualOm: clNonSewerAnnualOm,
+        baseCapitalSavingsUsd: clMid - baseClusterCap,
+        centralCapitalSavingsUsd: clMid - centralClusterCap,
+      });
+
+      const clStandNonCapByRate = pvFactors.map((pf) => {
+        const sewerPv = clDirectSewerCount * pf.sewerPvByCounty[county];
+        const omPv = clNonSewerAnnualOm * pf.pv;
+        const replPv =
+          clAtuCount * getStandaloneReplacementPv('atu', pf.rate, 'mid') +
+          clConvCount * pf.convReplPv;
+        return sewerPv + omPv + replPv;
+      });
+
+      const clClustNonCapByRate = pvFactors.map((pf) => {
+        const omOrSewerPv =
+          cl.strategy === 'sewer_extension'
+            ? cl.parcelCount * pf.sewerPvByCounty[county]
+            : cl.parcelCount * ANNUAL_OM_CLUSTER_PER_HOME * pf.pv;
+        const replPv =
+          getClusterReplacementPvPerHome(cl.strategy, cl.collectionTech, pf.rate, 'mid') *
+          cl.parcelCount;
+        return omOrSewerPv + replPv;
+      });
 
       sumStandaloneLow += clLow;
       sumStandaloneMid += clMid;
       sumStandaloneHigh += clHigh;
-      sumStandaloneAnnualOm += clStandAnnualOm;
-      sumClusterAnnualOm += clClusterAnnualOm;
       sumCollectionPipeWithEng +=
         cl.costBreakdown.collectionPipeCost * cl.costBreakdown.engineeringMultiplier;
       sumTrunkPipeWithEng +=
@@ -600,8 +896,8 @@ export function computeClusterSensitivity(
         cl.costBreakdown.engineeringMultiplier;
 
       for (let rIdx = 0; rIdx < pvFactors.length; rIdx++) {
-        pvFactors[rIdx].sumStandaloneReplPv += clStandReplByRate[rIdx];
-        pvFactors[rIdx].sumClusterReplPv += clClusterReplByRate[rIdx];
+        pvFactors[rIdx].sumStandaloneLifecycleNonCap += clStandNonCapByRate[rIdx];
+        pvFactors[rIdx].sumClusterLifecycleNonCap += clClustNonCapByRate[rIdx];
       }
 
       for (const row of accum) {
@@ -620,17 +916,14 @@ export function computeClusterSensitivity(
         row.clusterTotalUsd += clustCap;
         if (standCap > clustCap) row.positiveSavingsClusterCount++;
 
-        const standAnnualOm =
-          row.spec.standaloneMode === 'all_conventional_mid' ? clConvAnnualOm : clStandAnnualOm;
-
         for (let rIdx = 0; rIdx < row.lifecycle.length; rIdx++) {
           const lc = row.lifecycle[rIdx];
-          const standRepl =
+          const standNonCap =
             row.spec.standaloneMode === 'all_conventional_mid'
-              ? lc.convReplPv * cl.parcelCount
-              : clStandReplByRate[rIdx];
-          const standNpc = standCap + standAnnualOm * lc.pv + standRepl;
-          const clustNpc = clustCap + clClusterAnnualOm * lc.pv + clClusterReplByRate[rIdx];
+              ? clConvAnnualOm * lc.pv + lc.convReplPv * cl.parcelCount
+              : clStandNonCapByRate[rIdx];
+          const standNpc = standCap + standNonCap;
+          const clustNpc = clustCap + clClustNonCapByRate[rIdx];
           lc.standaloneNpcUsd += standNpc;
           lc.clusterNpcUsd += clustNpc;
           if (standNpc > clustNpc) lc.positiveSavingsClusterCount++;
@@ -639,7 +932,7 @@ export function computeClusterSensitivity(
     }
   }
 
-  // Seeded Monte Carlo simulation (default 2,000 draws; uniform parameter draw shared across all clusters)
+  // Seeded parameter sweep (default 2,000 draws; uniform statewide parameter draw)
   const seed = monteCarloOptions.seed ?? MONTE_CARLO_SEED;
   const draws = monteCarloOptions.draws ?? MONTE_CARLO_DRAWS;
   const rng = createMulberry32(seed);
@@ -670,14 +963,255 @@ export function computeClusterSensitivity(
     mcCapitalDraws[i] = capSav;
 
     for (let j = 0; j < pvFactors.length; j++) {
-      const omSav = (sumStandaloneAnnualOm - sumClusterAnnualOm) * pvFactors[j].pv;
-      const replSav = pvFactors[j].sumStandaloneReplPv - pvFactors[j].sumClusterReplPv;
-      mcLifecycleDraws[j][i] = capSav + omSav + replSav;
+      const nonCapSav =
+        pvFactors[j].sumStandaloneLifecycleNonCap - pvFactors[j].sumClusterLifecycleNonCap;
+      mcLifecycleDraws[j][i] = capSav + nonCapSav;
     }
   }
 
   mcCapitalDraws.sort((a, b) => a - b);
   mcLifecycleDraws.forEach((arr) => arr.sort((a, b) => a - b));
+
+  // --- Item 5: Structured Lifecycle Sensitivity Analysis at 3% Real Discount Rate ---
+  const ratePaths: SewerRatePathId[] = [
+    'flat_rates',
+    'scheduled_escalation',
+    'scheduled_with_bill183',
+  ];
+  const replCases: ReplacementCaseId[] = ['low', 'mid', 'high'];
+
+  const buildMatrixRow = (
+    ratePath: SewerRatePathId,
+    replacementCase: ReplacementCaseId,
+    usageBenchmark: SewerUsageBenchmarkId,
+    postScheduleRealEscalation: number
+  ): LifecycleMatrixRow => {
+    const res = evaluateLifecycleGroup(clusterMetricsList, {
+      ratePath,
+      replacementCase,
+      usageBenchmark,
+      postScheduleRealEscalation,
+      discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+    });
+    return {
+      ratePath,
+      ratePathLabel: SEWER_RATE_PATH_LABELS[ratePath],
+      replacementCase,
+      usageBenchmark,
+      postScheduleRealEscalation,
+      discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+      baseMidpointCapitalSavingsUsd: res.baseCapitalSavingsUsd,
+      baseMidpointNpcSavingsUsd: res.baseNpcSavingsUsd,
+      centralBenchmarkCapitalSavingsUsd: res.centralCapitalSavingsUsd,
+      centralBenchmarkNpcSavingsUsd: res.centralNpcSavingsUsd,
+      lifecycleMinusCapitalDeltaUsd: res.lifecycleMinusCapitalDeltaUsd,
+      sewerBillsDeltaUsd: res.sewerBillsDeltaUsd,
+      omServiceDeltaUsd: res.omServiceDeltaUsd,
+      replacementDeltaUsd: res.replacementDeltaUsd,
+    };
+  };
+
+  const matrixAt3Pct: LifecycleMatrixRow[] = [];
+  for (const rp of ratePaths) {
+    for (const rc of replCases) {
+      matrixAt3Pct.push(
+        buildMatrixRow(
+          rp,
+          rc,
+          DEFAULT_SEWER_USAGE_BENCHMARK,
+          DEFAULT_POST_SCHEDULE_REAL_ESCALATION
+        )
+      );
+    }
+  }
+
+  const usageBenchmarkRowsAt3Pct: LifecycleMatrixRow[] = [];
+  for (const rp of ['scheduled_escalation', 'scheduled_with_bill183'] as SewerRatePathId[]) {
+    for (const ub of ['low', 'median', 'high'] as SewerUsageBenchmarkId[]) {
+      usageBenchmarkRowsAt3Pct.push(
+        buildMatrixRow(rp, 'mid', ub, DEFAULT_POST_SCHEDULE_REAL_ESCALATION)
+      );
+    }
+  }
+
+  const postScheduleEscalationRowsAt3Pct: LifecycleMatrixRow[] = [];
+  for (const rp of ['scheduled_escalation', 'scheduled_with_bill183'] as SewerRatePathId[]) {
+    for (const esc of POST_SCHEDULE_REAL_ESCALATION_RATES) {
+      postScheduleEscalationRowsAt3Pct.push(
+        buildMatrixRow(rp, 'mid', DEFAULT_SEWER_USAGE_BENCHMARK, esc)
+      );
+    }
+  }
+
+  const buildSlice = (
+    key: string,
+    label: string,
+    ratePath: SewerRatePathId,
+    subset: ClusterPrecomputedMetrics[]
+  ): LifecycleSliceBreakdown => {
+    const res = evaluateLifecycleGroup(subset, {
+      ratePath,
+      replacementCase: 'mid',
+      usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+      postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+      discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+    });
+    let sewClust = 0;
+    let decClust = 0;
+    let parcels = 0;
+    for (const it of subset) {
+      parcels += it.parcelCount;
+      if (it.strategy === 'sewer_extension') sewClust++;
+      else decClust++;
+    }
+    return {
+      key,
+      label,
+      ratePath,
+      clusterCount: subset.length,
+      sewerExtClusterCount: sewClust,
+      decentralizedClusterCount: decClust,
+      parcelCount: parcels,
+      baseCapitalSavingsUsd: res.baseCapitalSavingsUsd,
+      baseNpcSavingsUsd: res.baseNpcSavingsUsd,
+      centralCapitalSavingsUsd: res.centralCapitalSavingsUsd,
+      centralNpcSavingsUsd: res.centralNpcSavingsUsd,
+      lifecycleMinusCapitalDeltaUsd: res.lifecycleMinusCapitalDeltaUsd,
+      sewerBillsDeltaUsd: res.sewerBillsDeltaUsd,
+      omServiceDeltaUsd: res.omServiceDeltaUsd,
+      replacementDeltaUsd: res.replacementDeltaUsd,
+    };
+  };
+
+  const byClusterTypeAt3Pct: LifecycleSliceBreakdown[] = [];
+  for (const rp of ['scheduled_escalation', 'scheduled_with_bill183'] as SewerRatePathId[]) {
+    byClusterTypeAt3Pct.push(
+      buildSlice(
+        'sewer_extension',
+        'Municipal Sewer Extension',
+        rp,
+        clusterMetricsList.filter((c) => c.strategy === 'sewer_extension')
+      ),
+      buildSlice(
+        'decentralized_cluster',
+        'Decentralized Cluster Plant',
+        rp,
+        clusterMetricsList.filter((c) => c.strategy === 'decentralized_cluster')
+      )
+    );
+  }
+
+  const countyOrder: HawaiiCounty[] = ['Honolulu', 'Maui', 'Kauai', 'Hawaii'];
+  const countyLabels: Record<HawaiiCounty, string> = {
+    Honolulu: 'Honolulu County (Oʻahu)',
+    Maui: 'Maui County',
+    Kauai: 'Kauaʻi County',
+    Hawaii: 'Hawaiʻi County (Hawaiʻi Island)',
+  };
+  const byCountyAt3Pct: LifecycleSliceBreakdown[] = [];
+  for (const rp of ['scheduled_escalation', 'scheduled_with_bill183'] as SewerRatePathId[]) {
+    for (const ct of countyOrder) {
+      byCountyAt3Pct.push(
+        buildSlice(
+          ct,
+          countyLabels[ct],
+          rp,
+          clusterMetricsList.filter((c) => c.county === ct)
+        )
+      );
+    }
+  }
+
+  const baseVals = matrixAt3Pct.map((r) => r.baseMidpointNpcSavingsUsd);
+  const centralVals = matrixAt3Pct.map((r) => r.centralBenchmarkNpcSavingsUsd);
+  const replLowRow = matrixAt3Pct.find(
+    (r) => r.ratePath === 'scheduled_escalation' && r.replacementCase === 'low'
+  )!;
+  const replMidRow = matrixAt3Pct.find(
+    (r) => r.ratePath === 'scheduled_escalation' && r.replacementCase === 'mid'
+  )!;
+  const replHighRow = matrixAt3Pct.find(
+    (r) => r.ratePath === 'scheduled_escalation' && r.replacementCase === 'high'
+  )!;
+
+  const countyYear1MonthlyBillsUsd = {
+    Honolulu: {
+      low4Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Honolulu,
+        COUNTY_SEWER_SCHEDULES.Honolulu.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.low
+      ),
+      median6Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Honolulu,
+        COUNTY_SEWER_SCHEDULES.Honolulu.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.median
+      ),
+      high9Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Honolulu,
+        COUNTY_SEWER_SCHEDULES.Honolulu.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.high
+      ),
+      sourceUrl: COUNTY_SEWER_SCHEDULES.Honolulu.sourceUrl,
+      retrievedDate: COUNTY_SEWER_SCHEDULES.Honolulu.retrievedDate,
+    },
+    Maui: {
+      low4Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Maui,
+        COUNTY_SEWER_SCHEDULES.Maui.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.low
+      ),
+      median6Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Maui,
+        COUNTY_SEWER_SCHEDULES.Maui.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.median
+      ),
+      high9Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Maui,
+        COUNTY_SEWER_SCHEDULES.Maui.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.high
+      ),
+      sourceUrl: COUNTY_SEWER_SCHEDULES.Maui.sourceUrl,
+      retrievedDate: COUNTY_SEWER_SCHEDULES.Maui.retrievedDate,
+    },
+    Kauai: {
+      low4Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Kauai,
+        COUNTY_SEWER_SCHEDULES.Kauai.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.low
+      ),
+      median6Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Kauai,
+        COUNTY_SEWER_SCHEDULES.Kauai.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.median
+      ),
+      high9Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Kauai,
+        COUNTY_SEWER_SCHEDULES.Kauai.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.high
+      ),
+      sourceUrl: COUNTY_SEWER_SCHEDULES.Kauai.sourceUrl,
+      retrievedDate: COUNTY_SEWER_SCHEDULES.Kauai.retrievedDate,
+    },
+    Hawaii: {
+      low4Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Hawaii,
+        COUNTY_SEWER_SCHEDULES.Hawaii.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.low
+      ),
+      median6Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Hawaii,
+        COUNTY_SEWER_SCHEDULES.Hawaii.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.median
+      ),
+      high9Kgal: computeMonthlySewerBillUsd(
+        COUNTY_SEWER_SCHEDULES.Hawaii,
+        COUNTY_SEWER_SCHEDULES.Hawaii.adoptedSteps[0],
+        SEWER_USAGE_BENCHMARKS_KGAL.high
+      ),
+      sourceUrl: COUNTY_SEWER_SCHEDULES.Hawaii.sourceUrl,
+      retrievedDate: COUNTY_SEWER_SCHEDULES.Hawaii.retrievedDate,
+    },
+  };
 
   const denom = Math.max(1, clusteredParcels);
   return {
@@ -753,6 +1287,31 @@ export function computeClusterSensitivity(
         discountRate: rate,
         ...summarizeDraws(mcLifecycleDraws[idx]),
       })),
+    },
+    lifecycleAnalysis: {
+      discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+      horizonYears: LIFECYCLE_HORIZON_YEARS,
+      assumedAnnualInflationRate: ASSUMED_ANNUAL_INFLATION_RATE,
+      defaultUsageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+      defaultUsageKgalPerMo: SEWER_USAGE_BENCHMARKS_KGAL[DEFAULT_SEWER_USAGE_BENCHMARK],
+      defaultRatePath: 'scheduled_escalation',
+      defaultReplacementCase: 'mid',
+      defaultPostScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+      countyYear1MonthlyBillsUsd,
+      matrixAt3Pct,
+      usageBenchmarkRowsAt3Pct,
+      postScheduleEscalationRowsAt3Pct,
+      byClusterTypeAt3Pct,
+      byCountyAt3Pct,
+      coreRangeAt3Pct: {
+        baseMidpointNpcMinUsd: Math.min(...baseVals),
+        baseMidpointNpcMaxUsd: Math.max(...baseVals),
+        centralBenchmarkNpcMinUsd: Math.min(...centralVals),
+        centralBenchmarkNpcMaxUsd: Math.max(...centralVals),
+        replacementDeltaLowUsd: replLowRow.replacementDeltaUsd,
+        replacementDeltaMidUsd: replMidRow.replacementDeltaUsd,
+        replacementDeltaHighUsd: replHighRow.replacementDeltaUsd,
+      },
     },
   };
 }

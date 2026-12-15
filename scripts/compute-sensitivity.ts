@@ -243,16 +243,51 @@ async function main() {
   }
 
   const mc = sensitivity.monteCarlo;
-  console.log(`\nSeeded Monte Carlo (${mc.draws.toLocaleString()} draws, seed=${mc.seed}, placeholder triangular distributions):`);
+  console.log(`\nSeeded Parameter Sweep (${mc.draws.toLocaleString()} draws, seed=${mc.seed}, uniform draw shared across all clusters; placeholder triangular ranges):`);
   for (const [k, d] of Object.entries(mc.distributions)) {
     console.log(`  - ${k}: Triangular(${d.min}, ${d.mode}, ${d.max}) — ${d.rationale}`);
   }
   console.log(
-    `  Capital Savings : Median ${fmtM(mc.capitalSavings.medianSavingsUsd)} | P10..P90 ${fmtM(mc.capitalSavings.p10SavingsUsd)} to ${fmtM(mc.capitalSavings.p90SavingsUsd)} | Positive: ${mc.capitalSavings.positiveSavingsDrawSharePct}%`
+    `  Capital Savings : Median ${fmtM(mc.capitalSavings.medianSavingsUsd)} | P10..P90 ${fmtM(mc.capitalSavings.p10SavingsUsd)} to ${fmtM(mc.capitalSavings.p90SavingsUsd)}`
   );
   for (const lc of mc.lifecycleSavingsByDiscountRate) {
     console.log(
-      `  30-yr NPC @${Math.round(lc.discountRate * 100)}%   : Median ${fmtM(lc.medianSavingsUsd)} | P10..P90 ${fmtM(lc.p10SavingsUsd)} to ${fmtM(lc.p90SavingsUsd)} | Positive: ${lc.positiveSavingsDrawSharePct}%`
+      `  30-yr NPC @${Math.round(lc.discountRate * 100)}%   : Median ${fmtM(lc.medianSavingsUsd)} | P10..P90 ${fmtM(lc.p10SavingsUsd)} to ${fmtM(lc.p90SavingsUsd)}`
+    );
+  }
+
+  const la = sensitivity.lifecycleAnalysis;
+  console.log(
+    `\n=== Item 5: 30-Year Lifecycle NPC Sensitivity @3% Real Discount Rate (2.5% CPI Deflation, Default ${la.defaultUsageKgalPerMo} kgal/mo Median) ===`
+  );
+  console.log('Rate Path × Replacement Matrix (0% post-schedule real esc, 6 kgal median):');
+  for (const r of la.matrixAt3Pct) {
+    console.log(
+      `  [${r.ratePath.padEnd(22)} | ${r.replacementCase.padEnd(4)}] Base NPC ${fmtM(r.baseMidpointNpcSavingsUsd)} | Central NPC ${fmtM(r.centralBenchmarkNpcSavingsUsd)} | Δ(LC-Cap) ${fmtM(r.lifecycleMinusCapitalDeltaUsd)} = Sewer ${fmtM(r.sewerBillsDeltaUsd)} + O&M ${fmtM(r.omServiceDeltaUsd)} + Repl ${fmtM(r.replacementDeltaUsd)}`
+    );
+  }
+  console.log('\nUsage Benchmark Sensitivity @3% (mid replacement, 0% post-schedule real esc):');
+  for (const r of la.usageBenchmarkRowsAt3Pct) {
+    console.log(
+      `  [${r.ratePath.padEnd(22)} | ${r.usageBenchmark.padEnd(6)}] Base NPC ${fmtM(r.baseMidpointNpcSavingsUsd)} | Central NPC ${fmtM(r.centralBenchmarkNpcSavingsUsd)} | Sewer Δ ${fmtM(r.sewerBillsDeltaUsd)}`
+    );
+  }
+  console.log('\nPost-Schedule Real Escalation Sensitivity @3% (mid replacement, 6 kgal median):');
+  for (const r of la.postScheduleEscalationRowsAt3Pct) {
+    console.log(
+      `  [${r.ratePath.padEnd(22)} | +${Math.round(r.postScheduleRealEscalation * 100)}% real] Base NPC ${fmtM(r.baseMidpointNpcSavingsUsd)} | Central NPC ${fmtM(r.centralBenchmarkNpcSavingsUsd)} | Sewer Δ ${fmtM(r.sewerBillsDeltaUsd)}`
+    );
+  }
+  console.log('\nSplit by Cluster Type @3% (mid replacement, 6 kgal median, 0% post-schedule real esc):');
+  for (const s of la.byClusterTypeAt3Pct) {
+    console.log(
+      `  [${s.ratePath.padEnd(22)} | ${s.label.padEnd(27)}] ${String(s.clusterCount).padStart(4)} clust (${String(s.parcelCount).padStart(5)} parcels) | Base Cap ${fmtM(s.baseCapitalSavingsUsd)} -> NPC ${fmtM(s.baseNpcSavingsUsd)} | Δ ${fmtM(s.lifecycleMinusCapitalDeltaUsd)} (Sewer ${fmtM(s.sewerBillsDeltaUsd)}, O&M ${fmtM(s.omServiceDeltaUsd)}, Repl ${fmtM(s.replacementDeltaUsd)})`
+    );
+  }
+  console.log('\nSplit by County @3% (mid replacement, 6 kgal median, 0% post-schedule real esc):');
+  for (const s of la.byCountyAt3Pct) {
+    console.log(
+      `  [${s.ratePath.padEnd(22)} | ${s.key.padEnd(8)}] ${String(s.clusterCount).padStart(3)} clust (${String(s.sewerExtClusterCount).padStart(3)} sew/${String(s.decentralizedClusterCount).padStart(3)} dec, ${String(s.parcelCount).padStart(5)} parcels) | Base Cap ${fmtM(s.baseCapitalSavingsUsd)} -> NPC ${fmtM(s.baseNpcSavingsUsd)} | Δ ${fmtM(s.lifecycleMinusCapitalDeltaUsd)} (Sewer ${fmtM(s.sewerBillsDeltaUsd)}, O&M ${fmtM(s.omServiceDeltaUsd)}, Repl ${fmtM(s.replacementDeltaUsd)})`
     );
   }
 }

@@ -1,9 +1,10 @@
 /**
  * Single source of truth for MakaiMap conceptual engineering, routing, O&M,
- * lifecycle discounting, and Monte Carlo sensitivity assumptions.
+ * county sewer rate schedules, lifecycle discounting, replacement schedules,
+ * and parameter-sweep sensitivity assumptions.
  *
- * IMPORTANT: All cost, O&M, routing, and distribution parameters below are
- * preliminary planning benchmarks / placeholders — NOT engineering-grade
+ * IMPORTANT: All cost, O&M, routing, replacement, and distribution parameters
+ * below are preliminary planning benchmarks / placeholders — NOT engineering-grade
  * construction estimates or regulatory determinations.
  */
 
@@ -55,77 +56,16 @@ export const CLUSTER_SMA_PERMIT_ALLOWANCE = 18000;
 /** Conceptual 15% civil engineering, design, and construction contingency multiplier (placeholder benchmark). */
 export const ENGINEERING_CONTINGENCY_MULTIPLIER = 1.15;
 
-// --- Annual Operations & Maintenance (O&M) & Lifecycle NPC Constants ---
+// --- Annual O&M Service Costs & Lifecycle Discounting ---
 
-/** Conceptual annual O&M for conventional septic (3–5 yr pumping amortized) in $/yr/home (placeholder benchmark). */
+/** Conceptual annual routine O&M for conventional septic (3–5 yr pumping amortized) in $/yr/home (placeholder benchmark). */
 export const ANNUAL_OM_CONVENTIONAL_SEPTIC = 175;
 
-/** Conceptual annual O&M for residential ATU (power + DOH-mandated service contract) in $/yr/home (placeholder benchmark). */
+/** Conceptual annual routine O&M for residential ATU (power + DOH-mandated service contract) in $/yr/home (placeholder benchmark). */
 export const ANNUAL_OM_ATU = 550;
 
-/** Conceptual annual O&M for a decentralized neighborhood cluster system in $/yr/home (placeholder benchmark). */
+/** Conceptual annual routine O&M for a decentralized neighborhood cluster system in $/yr/home (placeholder benchmark). */
 export const ANNUAL_OM_CLUSTER_PER_HOME = 360;
-
-/** Fallback statewide average annual municipal sewer utility bill in $/yr/home (see COUNTY_ANNUAL_SEWER_UTILITY_USD for sourced county rates). */
-export const ANNUAL_OM_SEWER_UTILITY_PER_HOME = 1150;
-
-/**
- * Sourced FY2026–FY2027 county single-family residential municipal sewer utility schedules ($/yr/home).
- * Note: Municipal sewer bills bundle treatment O&M AND systemwide capital/debt recovery.
- */
-export const COUNTY_ANNUAL_SEWER_UTILITY_USD: Record<HawaiiCounty, number> = {
-  /** Honolulu ENV schedule effective Jul 1, 2026: $48.27/mo base + $11.83/kgal (after 20% irrigation credit) = $131.08/mo at 9,000 gal/mo benchmark. */
-  Honolulu: 1573,
-  /** Maui County DEM Wastewater FY2027 (Jul 1, 2026): $61.00/mo base + $4.60/kgal (9,000 gal cap) = $93.20/mo at 7,000 gal/mo typical usage. */
-  Maui: 1118,
-  /** Kauaʻi County DPW Bill 2874 (11%/yr phase-in, FY2026): ~$91.00/mo typical single-family residential benchmark. */
-  Kauai: 1092,
-  /** Hawaiʻi County DEM Wastewater Division active 2026 flat single-unit residential rate: $52.00/mo (proposed Bill 183 hikes start 2027). */
-  Hawaii: 624,
-};
-
-/** Derives Hawaiʻi county from the 1st digit (Division) of a 9-digit TMK (1=Honolulu, 2=Maui, 3=Hawaii, 4=Kauai). */
-export function countyFromTmk(tmk: string): HawaiiCounty {
-  const d = (tmk || '').replace(/\D/g, '')[0];
-  if (d === '2') return 'Maui';
-  if (d === '3') return 'Hawaii';
-  if (d === '4') return 'Kauai';
-  return 'Honolulu';
-}
-
-/** Returns sourced FY2026–FY2027 annual residential municipal sewer utility charge for a Hawaiʻi county. */
-export function getCountyAnnualSewerUtility(county: HawaiiCounty): number {
-  return COUNTY_ANNUAL_SEWER_UTILITY_USD[county] ?? ANNUAL_OM_SEWER_UTILITY_PER_HOME;
-}
-
-export interface ReplacementEvent {
-  year: number;
-  costUsd: number;
-}
-
-/** Placeholder 30-yr minor rehab for passive conventional septic (baffle/riser/distribution box at Yr 20; tank/bed lasts 30+ yrs). */
-export const REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC: readonly ReplacementEvent[] = [
-  { year: 20, costUsd: 1500 },
-];
-
-/** Placeholder 30-yr electromechanical replacement schedule for residential ATU (blowers, effluent pump, control panel/alarms; EPA 30-yr present-worth guidance). */
-export const REPLACEMENT_SCHEDULE_ATU: readonly ReplacementEvent[] = [
-  { year: 10, costUsd: 3500 },
-  { year: 20, costUsd: 4500 },
-];
-
-/** Placeholder 30-yr per-home mechanical/membrane overhaul + residential STEP pump replacement for STEP decentralized cluster at Yr 15. */
-export const REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME: readonly ReplacementEvent[] = [
-  { year: 15, costUsd: 2800 },
-];
-
-/** Placeholder 30-yr per-home mechanical/membrane overhaul for gravity decentralized cluster at Yr 15 (no residential pumps). */
-export const REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME: readonly ReplacementEvent[] = [
-  { year: 15, costUsd: 1800 },
-];
-
-/** County sewer extensions carry $0 direct homeowner equipment replacement (systemwide capital recovery is bundled into monthly sewer bills). */
-export const REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME: readonly ReplacementEvent[] = [];
 
 /** Standard 30-year wastewater infrastructure lifecycle analysis horizon in years (EPA/CWSRF planning convention). */
 export const LIFECYCLE_HORIZON_YEARS = 30;
@@ -136,6 +76,361 @@ export const DEFAULT_REAL_DISCOUNT_RATE = 0.03;
 /** Set of real discount rates (0%, 3%, 5%) reported side by side in lifecycle sensitivity outputs. */
 export const SENSITIVITY_DISCOUNT_RATES = [0, 0.03, 0.05] as const;
 
+/** Stated annual general inflation assumption (2.5%/yr placeholder) used to deflate nominal adopted/proposed sewer schedules into constant FY2027 real dollars. */
+export const ASSUMED_ANNUAL_INFLATION_RATE = 0.025;
+
+/** Default real annual sewer rate escalation after the final adopted/proposed step (0%/yr = constant real dollars). */
+export const DEFAULT_POST_SCHEDULE_REAL_ESCALATION = 0.0;
+
+/** Post-schedule real annual sewer rate escalation cases evaluated in sensitivity tables (0%, 1%, 2%/yr). */
+export const POST_SCHEDULE_REAL_ESCALATION_RATES = [0.0, 0.01, 0.02] as const;
+
+// --- Sourced County Sewer Rate Schedules & Consistent Household Usage Benchmarks ---
+
+export type SewerUsageBenchmarkId = 'low' | 'median' | 'high';
+
+/**
+ * Consistent single-family monthly water consumption benchmarks (in kgal/mo) applied
+ * across metered counties (Honolulu & Maui); Kauaʻi and Hawaiʻi County bill residential flat rates.
+ * Source: Honolulu ENV sewer-fee-rates portal (https://www.honolulu.gov/env/sewer-fee-rates/, retrieved 2026-12-15)
+ * reports median single-family use at 6,000 gal/mo (50% <= 6 kgal) and ~70% <= 9,000 gal/mo;
+ * Maui County Appendix B caps residential sewer volume billing at 9,000 gal/mo.
+ */
+export const SEWER_USAGE_BENCHMARKS_KGAL: Record<SewerUsageBenchmarkId, number> = {
+  /** Low-use residential sample column on Honolulu ENV rate table (4,000 gal/mo). */
+  low: 4.0,
+  /** Primary default: Oʻahu median single-family monthly water consumption per Honolulu ENV (6,000 gal/mo). */
+  median: 6.0,
+  /** High-use benchmark: ~70th percentile on Honolulu ENV and residential billing cap in Maui County Appendix B (9,000 gal/mo). */
+  high: 9.0,
+};
+
+/** Default single-family monthly water usage benchmark (6.0 kgal/mo median). */
+export const DEFAULT_SEWER_USAGE_BENCHMARK: SewerUsageBenchmarkId = 'median';
+
+export type SewerRatePathId = 'flat_rates' | 'scheduled_escalation' | 'scheduled_with_bill183';
+
+export interface CountySewerRateStep {
+  /** 1-indexed model year when this nominal rate takes effect (Year 1 = FY2027 / Jul 2026–Jun 2027). */
+  modelYear: number;
+  /** Fiscal/calendar effective label for auditability. */
+  effectiveLabel: string;
+  /** Fixed monthly base (or flat) charge in nominal $/month. */
+  monthlyBaseUsd: number;
+  /** Metered volumetric charge in nominal $/1,000 gallons (0 for flat-rate counties). */
+  volumetricPerKgalUsd: number;
+}
+
+export interface CountySewerScheduleSpec {
+  county: HawaiiCounty;
+  billingModel: 'metered_irrigation_credit_rounded' | 'metered_capped' | 'flat';
+  /** Irrigation credit fraction (e.g. 0.20 in Honolulu) before rounding to whole kgal. */
+  irrigationCreditFraction?: number;
+  /** Monthly billed consumption ceiling in kgal (e.g. 9 kgal in Maui). */
+  usageCapKgal?: number;
+  /** Primary public source URL and retrieval date. */
+  sourceUrl: string;
+  retrievedDate: string;
+  /** Status note (adopted vs pending/placeholder). */
+  statusNote: string;
+  /** Adopted nominal schedule steps starting at Year 1 (FY2027, Jul 2026). */
+  adoptedSteps: readonly CountySewerRateStep[];
+  /** Optional proposed (unadopted) alternative schedule steps (e.g., Hawaiʻi County Bill 183 Draft 2). */
+  proposedSteps?: readonly CountySewerRateStep[];
+}
+
+/**
+ * Primary-source FY2027–FY2032 county single-family residential sewer schedules.
+ * Note: Municipal sewer bills bundle treatment O&M AND systemwide capital/debt recovery.
+ */
+export const COUNTY_SEWER_SCHEDULES: Record<HawaiiCounty, CountySewerScheduleSpec> = {
+  Honolulu: {
+    county: 'Honolulu',
+    billingModel: 'metered_irrigation_credit_rounded',
+    irrigationCreditFraction: 0.2,
+    sourceUrl: 'https://www.honolulu.gov/env/sewer-fee-rates/',
+    retrievedDate: '2026-12-15',
+    statusNote:
+      'Adopted multi-year schedule through Jul 1, 2031. ENV applies a 20% irrigation credit and rounds billed volume to whole kgal: 6 kgal -> 5 billed kgal ($107.42/mo Jul 2026); 9 kgal -> 7 billed kgal ($131.08/mo Jul 2026; unrounded 7.2 kgal would be $133.45/mo).',
+    adoptedSteps: [
+      { modelYear: 1, effectiveLabel: 'Jul 1, 2026 (FY27)', monthlyBaseUsd: 48.27, volumetricPerKgalUsd: 11.83 },
+      { modelYear: 2, effectiveLabel: 'Jul 1, 2027 (FY28)', monthlyBaseUsd: 52.37, volumetricPerKgalUsd: 12.83 },
+      { modelYear: 3, effectiveLabel: 'Jul 1, 2028 (FY29)', monthlyBaseUsd: 57.08, volumetricPerKgalUsd: 13.99 },
+      { modelYear: 4, effectiveLabel: 'Jul 1, 2029 (FY30)', monthlyBaseUsd: 62.22, volumetricPerKgalUsd: 15.24 },
+      { modelYear: 5, effectiveLabel: 'Jul 1, 2030 (FY31)', monthlyBaseUsd: 67.82, volumetricPerKgalUsd: 16.62 },
+      { modelYear: 6, effectiveLabel: 'Jul 1, 2031 (FY32)', monthlyBaseUsd: 73.92, volumetricPerKgalUsd: 18.11 },
+    ],
+  },
+  Maui: {
+    county: 'Maui',
+    billingModel: 'metered_capped',
+    usageCapKgal: 9.0,
+    sourceUrl: 'https://www.mauicounty.gov/ (FY2027 Budget Appendix B — Sewer Fund Rates & Fees)',
+    retrievedDate: '2026-12-15',
+    statusNote:
+      'Adopted FY2027 Appendix B single-family metered schedule: $61.00/mo base + $4.75/kgal capped at 9 kgal ($89.50/mo at 6 kgal; $103.75/mo at 9 kgal cap; non-county-water flat $75.50/mo). No adopted FY2028+ schedule yet.',
+    adoptedSteps: [
+      { modelYear: 1, effectiveLabel: 'Jul 1, 2026 (FY27)', monthlyBaseUsd: 61.0, volumetricPerKgalUsd: 4.75 },
+    ],
+  },
+  Kauai: {
+    county: 'Kauai',
+    billingModel: 'flat',
+    sourceUrl: 'https://www.kauai.gov/ (County Code Ch. 25 / Bill No. 2874 — 5-yr 11%/yr phase-in)',
+    retrievedDate: '2026-12-15',
+    statusNote:
+      'Adopted flat single-family residential monthly charge under Bill 2874: $82/mo FY26, $91/mo FY27 (Year 1), $101/mo FY28 (Year 2, final adopted step). Note: direct ordinance PDF URL returned HTML 404; figures corroborated across kauai.gov notices and county code summaries.',
+    adoptedSteps: [
+      { modelYear: 1, effectiveLabel: 'Jul 1, 2026 (FY27)', monthlyBaseUsd: 91.0, volumetricPerKgalUsd: 0 },
+      { modelYear: 2, effectiveLabel: 'Jul 1, 2027 (FY28)', monthlyBaseUsd: 101.0, volumetricPerKgalUsd: 0 },
+    ],
+  },
+  Hawaii: {
+    county: 'Hawaii',
+    billingModel: 'flat',
+    sourceUrl: 'https://www.hawaiicounty.gov/ (DEM Wastewater Division active rate & proposed Bill 183 Draft 2)',
+    retrievedDate: '2026-12-15',
+    statusNote:
+      'Active 2026 single-unit residential flat rate is $52.00/mo. Proposed Bill 183 Draft 2 ($63/mo in 2027 rising to $125/mo in 2031) was postponed/delayed by County Council and is NOT adopted; modeled only as a separate named scenario.',
+    adoptedSteps: [
+      { modelYear: 1, effectiveLabel: 'Active 2026 schedule', monthlyBaseUsd: 52.0, volumetricPerKgalUsd: 0 },
+    ],
+    proposedSteps: [
+      { modelYear: 1, effectiveLabel: '2026 baseline', monthlyBaseUsd: 52.0, volumetricPerKgalUsd: 0 },
+      { modelYear: 2, effectiveLabel: 'Jan 1, 2027 (Bill 183 prop.)', monthlyBaseUsd: 63.0, volumetricPerKgalUsd: 0 },
+      { modelYear: 3, effectiveLabel: 'Jan 1, 2028 (Bill 183 prop.)', monthlyBaseUsd: 76.0, volumetricPerKgalUsd: 0 },
+      { modelYear: 4, effectiveLabel: 'Jan 1, 2029 (Bill 183 prop.)', monthlyBaseUsd: 91.0, volumetricPerKgalUsd: 0 },
+      { modelYear: 5, effectiveLabel: 'Jan 1, 2030 (Bill 183 prop.)', monthlyBaseUsd: 108.0, volumetricPerKgalUsd: 0 },
+      { modelYear: 6, effectiveLabel: 'Jan 1, 2031 (Bill 183 prop.)', monthlyBaseUsd: 125.0, volumetricPerKgalUsd: 0 },
+    ],
+  },
+};
+
+/** Computes the exact nominal monthly single-family sewer bill for a county step at `usageKgal`. */
+export function computeMonthlySewerBillUsd(
+  spec: CountySewerScheduleSpec,
+  step: CountySewerRateStep,
+  usageKgal: number
+): number {
+  if (spec.billingModel === 'flat') {
+    return step.monthlyBaseUsd;
+  }
+  if (spec.billingModel === 'metered_irrigation_credit_rounded') {
+    // Honolulu ENV bills whole kgal after 20% irrigation credit (matches published sample bills table to the penny)
+    const billableKgal = Math.round(usageKgal * (1 - (spec.irrigationCreditFraction ?? 0.2)));
+    return Math.round((step.monthlyBaseUsd + billableKgal * step.volumetricPerKgalUsd) * 100) / 100;
+  }
+  // Maui County metered with residential ceiling cap
+  const cappedKgal = Math.min(usageKgal, spec.usageCapKgal ?? 9.0);
+  return Math.round((step.monthlyBaseUsd + cappedKgal * step.volumetricPerKgalUsd) * 100) / 100;
+}
+
+/**
+ * Computes the Year-1 (FY2027) annual residential sewer utility bill for a county
+ * at the specified monthly usage benchmark (default 6.0 kgal/mo median).
+ */
+export function getCountyYear1AnnualSewerUtility(
+  county: HawaiiCounty,
+  usageBenchmark: SewerUsageBenchmarkId = DEFAULT_SEWER_USAGE_BENCHMARK
+): number {
+  const spec = COUNTY_SEWER_SCHEDULES[county];
+  const usageKgal = SEWER_USAGE_BENCHMARKS_KGAL[usageBenchmark];
+  return Math.round(computeMonthlySewerBillUsd(spec, spec.adoptedSteps[0], usageKgal) * 12);
+}
+
+/**
+ * Year-1 (FY2027) annual municipal sewer utility bills at the default 6.0 kgal/mo median usage benchmark:
+ * Honolulu $1,289/yr ($107.42/mo), Maui $1,074/yr ($89.50/mo), Kauaʻi $1,092/yr ($91.00/mo), Hawaiʻi County $624/yr ($52.00/mo).
+ */
+export const COUNTY_ANNUAL_SEWER_UTILITY_USD: Record<HawaiiCounty, number> = {
+  Honolulu: getCountyYear1AnnualSewerUtility('Honolulu', 'median'),
+  Maui: getCountyYear1AnnualSewerUtility('Maui', 'median'),
+  Kauai: getCountyYear1AnnualSewerUtility('Kauai', 'median'),
+  Hawaii: getCountyYear1AnnualSewerUtility('Hawaii', 'median'),
+};
+
+/** Fallback statewide annual municipal sewer utility bill at 6.0 kgal/mo median (Honolulu Year-1 default). */
+export const ANNUAL_OM_SEWER_UTILITY_PER_HOME = COUNTY_ANNUAL_SEWER_UTILITY_USD.Honolulu;
+
+/** Derives Hawaiʻi county from the 1st digit (Division) of a 9-digit TMK (1=Honolulu, 2=Maui, 3=Hawaii, 4=Kauai). */
+export function countyFromTmk(tmk: string): HawaiiCounty {
+  const d = (tmk || '').replace(/\D/g, '')[0];
+  if (d === '2') return 'Maui';
+  if (d === '3') return 'Hawaii';
+  if (d === '4') return 'Kauai';
+  return 'Honolulu';
+}
+
+/** Returns Year-1 (FY2027) annual municipal sewer utility charge at the median 6.0 kgal/mo benchmark. */
+export function getCountyAnnualSewerUtility(
+  county: HawaiiCounty,
+  usageBenchmark: SewerUsageBenchmarkId = DEFAULT_SEWER_USAGE_BENCHMARK
+): number {
+  return getCountyYear1AnnualSewerUtility(county, usageBenchmark);
+}
+
+/**
+ * Computes the present value (in constant FY2027 real dollars) of a 30-year municipal
+ * sewer utility bill stream for a single home in `county`, applying:
+ * - flat Year-1 real rate (`flat_rates`), OR
+ * - adopted multi-year nominal schedule deflated at `inflationRate` (`scheduled_escalation`), OR
+ * - adopted schedules + proposed Hawaiʻi County Bill 183 (`scheduled_with_bill183`),
+ * followed by `postScheduleRealEscalation` after the final scheduled step year.
+ */
+export function computeSewerUtilityPvPerHome(args: {
+  county: HawaiiCounty;
+  ratePath: SewerRatePathId;
+  usageBenchmark?: SewerUsageBenchmarkId;
+  discountRate: number;
+  postScheduleRealEscalation?: number;
+  inflationRate?: number;
+  horizonYears?: number;
+}): number {
+  const spec = COUNTY_SEWER_SCHEDULES[args.county];
+  const usageKgal = SEWER_USAGE_BENCHMARKS_KGAL[args.usageBenchmark ?? DEFAULT_SEWER_USAGE_BENCHMARK];
+  const horizon = args.horizonYears ?? LIFECYCLE_HORIZON_YEARS;
+  const infl = args.inflationRate ?? ASSUMED_ANNUAL_INFLATION_RATE;
+  const postEsc = args.postScheduleRealEscalation ?? DEFAULT_POST_SCHEDULE_REAL_ESCALATION;
+  const r = args.discountRate;
+
+  const steps =
+    args.ratePath === 'flat_rates'
+      ? [spec.adoptedSteps[0]]
+      : args.ratePath === 'scheduled_with_bill183' && spec.proposedSteps
+        ? spec.proposedSteps
+        : spec.adoptedSteps;
+
+  const lastStep = steps[steps.length - 1];
+  const lastStepYear = lastStep.modelYear;
+  const lastStepNominalAnnual = computeMonthlySewerBillUsd(spec, lastStep, usageKgal) * 12;
+  const lastStepRealAnnual = lastStepNominalAnnual / (1 + infl) ** (lastStepYear - 1);
+
+  let pv = 0;
+  for (let year = 1; year <= horizon; year++) {
+    let realAnnualUsd: number;
+    if (args.ratePath === 'flat_rates') {
+      realAnnualUsd = computeMonthlySewerBillUsd(spec, steps[0], usageKgal) * 12;
+    } else if (year <= lastStepYear) {
+      // Find the active step for this model year
+      let active = steps[0];
+      for (const st of steps) {
+        if (st.modelYear <= year) active = st;
+      }
+      const nominalAnnual = computeMonthlySewerBillUsd(spec, active, usageKgal) * 12;
+      realAnnualUsd = nominalAnnual / (1 + infl) ** (year - 1);
+    } else {
+      realAnnualUsd = lastStepRealAnnual * (1 + postEsc) ** (year - lastStepYear);
+    }
+    pv += r <= 0 ? realAnnualUsd : realAnnualUsd / (1 + r) ** year;
+  }
+  return pv;
+}
+
+// --- Balanced 30-Year Mechanical Replacement Schedules (Low / Mid / High) ---
+
+export type ReplacementCaseId = 'low' | 'mid' | 'high';
+
+export interface ReplacementEvent {
+  year: number;
+  costUsd: number;
+}
+
+/**
+ * Balanced Low / Mid / High 30-year replacement schedules across all wastewater technologies.
+ * Service-life basis: U.S. EPA decentralized wastewater present-worth guidance & manufacturer specs
+ * (MBR membranes: 5–10 yr; continuous-duty blowers: 5–10 yr; Orenco/residential STEP effluent pumps: 10–15 yr;
+ * ATU pumps/controls: 10–15 yr). Dollar amounts per event are Hawaiʻi planning placeholders.
+ */
+export const REPLACEMENT_SCHEDULES_BY_CASE: Record<
+  ReplacementCaseId,
+  {
+    conventionalSeptic: readonly ReplacementEvent[];
+    atu: readonly ReplacementEvent[];
+    clusterStepPerHome: readonly ReplacementEvent[];
+    clusterGravityPerHome: readonly ReplacementEvent[];
+    sewerExtensionPerHome: readonly ReplacementEvent[];
+  }
+> = {
+  low: {
+    /** Low placeholder: passive gravity septic minor baffle/riser rehab at Yr 20 ($1,000 undiscounted). */
+    conventionalSeptic: [{ year: 20, costUsd: 1000 }],
+    /** Low placeholder: longer-lived ATU blower/pump/control cycles at Yr 10 & 20 ($5,500 undiscounted). */
+    atu: [
+      { year: 10, costUsd: 2500 },
+      { year: 20, costUsd: 3000 },
+    ],
+    /** Low placeholder: 10-yr media/membrane & blower reserve + 20-yr STEP pump cycle ($3,600/home undiscounted). */
+    clusterStepPerHome: [
+      { year: 10, costUsd: 1600 },
+      { year: 20, costUsd: 2000 },
+    ],
+    /** Low placeholder: 10-yr shared media/membrane & blower reserve, no home pumps ($2,400/home undiscounted). */
+    clusterGravityPerHome: [
+      { year: 10, costUsd: 1200 },
+      { year: 20, costUsd: 1200 },
+    ],
+    /** County sewer extensions carry $0 direct homeowner replacement (bundled in monthly utility bills). */
+    sewerExtensionPerHome: [],
+  },
+  mid: {
+    /** Mid placeholder: passive conventional septic baffle/riser/d-box rehab at Yr 20 ($1,500 undiscounted). */
+    conventionalSeptic: [{ year: 20, costUsd: 1500 }],
+    /** Mid placeholder: residential ATU blower, effluent pump & control panel replacements at Yr 10 & 20 ($8,000 undiscounted). */
+    atu: [
+      { year: 10, costUsd: 3500 },
+      { year: 20, costUsd: 4500 },
+    ],
+    /** Mid placeholder: shared MBR membrane/blower cycles (Yr 10 & 20, $2,400/home) + residential STEP pump (Yr 15, $1,800/home) = $6,600/home undiscounted. */
+    clusterStepPerHome: [
+      { year: 10, costUsd: 2400 },
+      { year: 15, costUsd: 1800 },
+      { year: 20, costUsd: 2400 },
+    ],
+    /** Mid placeholder: shared MBR membrane/blower cycles at Yr 10 & 20 without home STEP pumps ($4,400/home undiscounted). */
+    clusterGravityPerHome: [
+      { year: 10, costUsd: 2200 },
+      { year: 20, costUsd: 2200 },
+    ],
+    /** County sewer extensions carry $0 direct homeowner replacement (bundled in monthly utility bills). */
+    sewerExtensionPerHome: [],
+  },
+  high: {
+    /** High placeholder: passive septic minor rehab + distribution box/access updates at Yr 15 & 25 ($3,000 undiscounted). */
+    conventionalSeptic: [
+      { year: 15, costUsd: 1500 },
+      { year: 25, costUsd: 1500 },
+    ],
+    /** High placeholder: 8-yr blower/pump/control replacement cadence on coastal/humid Hawaiʻi ATUs ($11,200 undiscounted). */
+    atu: [
+      { year: 8, costUsd: 3200 },
+      { year: 16, costUsd: 4200 },
+      { year: 24, costUsd: 3800 },
+    ],
+    /** High placeholder: 8-yr MBR membrane/blower cycles ($2,600/home × 3) + Yr 15 STEP pump ($2,200/home) = $10,000/home undiscounted. */
+    clusterStepPerHome: [
+      { year: 8, costUsd: 2600 },
+      { year: 15, costUsd: 2200 },
+      { year: 16, costUsd: 2600 },
+      { year: 24, costUsd: 2600 },
+    ],
+    /** High placeholder: 8-yr MBR membrane/blower cycles ($2,400/home × 3) without home STEP pumps ($7,200/home undiscounted). */
+    clusterGravityPerHome: [
+      { year: 8, costUsd: 2400 },
+      { year: 16, costUsd: 2400 },
+      { year: 24, costUsd: 2400 },
+    ],
+    /** County sewer extensions carry $0 direct homeowner replacement (bundled in monthly utility bills). */
+    sewerExtensionPerHome: [],
+  },
+};
+
+/** Default (mid) replacement schedule exports for backward compatibility. */
+export const REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC = REPLACEMENT_SCHEDULES_BY_CASE.mid.conventionalSeptic;
+export const REPLACEMENT_SCHEDULE_ATU = REPLACEMENT_SCHEDULES_BY_CASE.mid.atu;
+export const REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME = REPLACEMENT_SCHEDULES_BY_CASE.mid.clusterStepPerHome;
+export const REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME = REPLACEMENT_SCHEDULES_BY_CASE.mid.clusterGravityPerHome;
+export const REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME = REPLACEMENT_SCHEDULES_BY_CASE.mid.sewerExtensionPerHome;
+
 // --- Stress Scenario Institutional & Market Adders ---
 
 /** Moderate stress placeholder for land acquisition, easements, and RME governance setup in $/home (placeholder assumption). */
@@ -144,15 +439,15 @@ export const MODERATE_LAND_RME_ADDER_PER_HOME = 5000;
 /** Severe stress placeholder for land acquisition, easements, and RME governance setup in $/home (placeholder assumption). */
 export const SEVERE_LAND_RME_ADDER_PER_HOME = 8500;
 
-/** Central scenario placeholder for land, easements, and RME governance setup in $/home (placeholder assumption). */
+/** Illustrative central benchmark placeholder for land, easements, and RME governance setup in $/home (placeholder assumption). */
 export const CENTRAL_LAND_RME_ADDER_PER_HOME = 3500;
 
-// --- Seeded Monte Carlo Simulation Constants (Placeholder Assumptions) ---
+// --- Seeded Parameter Sweep Constants (Placeholder Assumptions) ---
 
-/** Deterministic Mulberry32 PRNG seed for reproducible Monte Carlo sensitivity draws. */
+/** Deterministic Mulberry32 PRNG seed for reproducible parameter-sweep sensitivity draws. */
 export const MONTE_CARLO_SEED = 20261215;
 
-/** Number of Monte Carlo simulation draws (2,000 draws; fast & reproducible). */
+/** Number of parameter-sweep simulation draws (2,000 draws; fast & reproducible). */
 export const MONTE_CARLO_DRAWS = 2000;
 
 export interface TriangularRange {
@@ -163,7 +458,7 @@ export interface TriangularRange {
 }
 
 /**
- * Explicit triangular input distributions for seeded Monte Carlo sensitivity analysis.
+ * Explicit triangular input ranges for seeded uniform-parameter sensitivity sweep.
  * All ranges are stated planning assumptions / placeholders, not empirical posterior distributions.
  */
 export const MONTE_CARLO_DISTRIBUTIONS: {

@@ -301,7 +301,8 @@ export function runClusterOptimization(
     let individualLowTotal = 0;
     let individualHighTotal = 0;
     let individualConvMidTotal = 0;
-    let individualAnnualOmTotal = 0;
+    let individualNonSewerAnnualOmTotal = 0;
+    let individualDirectSewerCount = 0;
     let individualReplacementPv3Total = 0;
     let totalEffluentGpd = 0;
     let totalAnnualNitrogenKg = 0;
@@ -317,10 +318,15 @@ export function runClusterOptimization(
         individualTotal += feas.recommendedIndividual.costMid;
         individualLowTotal += feas.recommendedIndividual.costLow;
         individualHighTotal += feas.recommendedIndividual.costHigh;
-        individualAnnualOmTotal += feas.recommendedIndividual.annualOmCost;
+        if (feas.recommendedIndividual.type === 'sewer_extension') {
+          individualDirectSewerCount++;
+        } else {
+          individualNonSewerAnnualOmTotal += feas.recommendedIndividual.annualOmCost;
+        }
         individualReplacementPv3Total += getStandaloneReplacementPv(
           feas.recommendedIndividual.type,
           DEFAULT_REAL_DISCOUNT_RATE,
+          'mid',
           LIFECYCLE_HORIZON_YEARS
         );
         const convOpt = feas.options.find((o) => o.type === 'conventional_septic');
@@ -331,10 +337,11 @@ export function runClusterOptimization(
         individualLowTotal += 31000;
         individualHighTotal += 45000;
         individualConvMidTotal += 30500;
-        individualAnnualOmTotal += ANNUAL_OM_ATU;
+        individualNonSewerAnnualOmTotal += ANNUAL_OM_ATU;
         individualReplacementPv3Total += getStandaloneReplacementPv(
           'atu',
           DEFAULT_REAL_DISCOUNT_RATE,
+          'mid',
           LIFECYCLE_HORIZON_YEARS
         );
         totalAnnualNitrogenKg += (m.nitrogenKgDay || 0.14) * 365;
@@ -441,7 +448,10 @@ export function runClusterOptimization(
         standaloneMidUsd: individualTotal,
         standaloneHighUsd: individualHighTotal,
         standaloneConvMidUsd: individualConvMidTotal,
-        standaloneAnnualOmUsd: individualAnnualOmTotal || count * ANNUAL_OM_CONVENTIONAL_SEPTIC,
+        standaloneNonSewerAnnualOmUsd:
+          individualNonSewerAnnualOmTotal ||
+          (count - individualDirectSewerCount) * ANNUAL_OM_CONVENTIONAL_SEPTIC,
+        standaloneDirectSewerCount: individualDirectSewerCount,
         standaloneReplacementPv3Usd: individualReplacementPv3Total,
       });
 
