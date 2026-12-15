@@ -1,7 +1,9 @@
 # MakaiMap — Hawaiʻi Cesspool Conversion & Cluster Planner
 
 **Live site:** https://makaimap.org  
-**Open Data API:** https://makaimap.org/api/v1 ([OpenAPI 3.1](https://makaimap.org/api/v1?spec=openapi))
+**Conversion Guide & FAQ:** https://makaimap.org/guide/  
+**Open Data API:** https://makaimap.org/api/v1 ([OpenAPI 3.1](https://makaimap.org/api/v1?spec=openapi))  
+**Technical White Paper (Draft):** [docs/MakaiMap_Technical_White_Paper.pdf](docs/MakaiMap_Technical_White_Paper.pdf)
 
 > **Independent Civic Tool — Not an Official Government Site:** MakaiMap is a free, non-commercial open-data project built on public Hawaiʻi State and County GIS datasets. It is not affiliated with or endorsed by the State of Hawaiʻi, DOH, HGIA, or any County agency. No ads, no accounts, no contractor referrals, and no tracking of individual parcel lookups. Final wastewater designs always require a site percolation evaluation and stamped plans from a Hawaiʻi-licensed civil engineer reviewed by the Hawaiʻi Department of Health (DOH) Wastewater Branch.
 
