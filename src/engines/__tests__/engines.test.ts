@@ -434,6 +434,12 @@ describe('Cluster Cost Sensitivity Engine', () => {
     )!;
     expect(omLow.baseMidpointNpcSavingsUsd).toBeGreaterThan(omMid.baseMidpointNpcSavingsUsd);
     expect(omMid.baseMidpointNpcSavingsUsd).toBeGreaterThan(omHigh.baseMidpointNpcSavingsUsd);
+    expect(sensA.lifecycleAnalysis.coreRangeAt3Pct.withClusterOmBaseNpcMinUsd).toBeLessThanOrEqual(
+      omHigh.baseMidpointNpcSavingsUsd
+    );
+    expect(sensA.lifecycleAnalysis.coreRangeAt3Pct.withClusterOmBaseNpcMaxUsd).toBeGreaterThanOrEqual(
+      omLow.baseMidpointNpcSavingsUsd
+    );
     expect(sensA.lifecycleAnalysis.costPerspectiveNote).toContain('ratepayer');
   });
 });

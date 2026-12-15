@@ -1224,11 +1224,26 @@ export function computeClusterSensitivity(
 
   const baseVals = matrixAt3Pct.map((r) => r.baseMidpointNpcSavingsUsd);
   const centralVals = matrixAt3Pct.map((r) => r.centralBenchmarkNpcSavingsUsd);
-  const allBaseVals = [...baseVals, ...clusterOmRowsAt3Pct.map((r) => r.baseMidpointNpcSavingsUsd)];
-  const allCentralVals = [
-    ...centralVals,
-    ...clusterOmRowsAt3Pct.map((r) => r.centralBenchmarkNpcSavingsUsd),
-  ];
+
+  // Compute the exact 3x3x3 full cross (3 rate paths × 3 replacement cases × 3 cluster O&M cases)
+  const fullCrossBaseVals: number[] = [];
+  const fullCrossCentralVals: number[] = [];
+  for (const rp of ratePaths) {
+    for (const rc of replCases) {
+      for (const omCase of ['low', 'mid', 'high'] as ClusterOmCaseId[]) {
+        const res = evaluateLifecycleGroup(clusterMetricsList, {
+          ratePath: rp,
+          replacementCase: rc,
+          clusterOmCase: omCase,
+          usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+          postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+          discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+        });
+        fullCrossBaseVals.push(res.baseNpcSavingsUsd);
+        fullCrossCentralVals.push(res.centralNpcSavingsUsd);
+      }
+    }
+  }
   const replLowRow = matrixAt3Pct.find(
     (r) => r.ratePath === 'scheduled_escalation' && r.replacementCase === 'low'
   )!;
@@ -1418,10 +1433,10 @@ export function computeClusterSensitivity(
         baseMidpointNpcMaxUsd: Math.max(...baseVals),
         centralBenchmarkNpcMinUsd: Math.min(...centralVals),
         centralBenchmarkNpcMaxUsd: Math.max(...centralVals),
-        withClusterOmBaseNpcMinUsd: Math.min(...allBaseVals),
-        withClusterOmBaseNpcMaxUsd: Math.max(...allBaseVals),
-        withClusterOmCentralNpcMinUsd: Math.min(...allCentralVals),
-        withClusterOmCentralNpcMaxUsd: Math.max(...allCentralVals),
+        withClusterOmBaseNpcMinUsd: Math.min(...fullCrossBaseVals),
+        withClusterOmBaseNpcMaxUsd: Math.max(...fullCrossBaseVals),
+        withClusterOmCentralNpcMinUsd: Math.min(...fullCrossCentralVals),
+        withClusterOmCentralNpcMaxUsd: Math.max(...fullCrossCentralVals),
         replacementDeltaLowUsd: replLowRow.replacementDeltaUsd,
         replacementDeltaMidUsd: replMidRow.replacementDeltaUsd,
         replacementDeltaHighUsd: replHighRow.replacementDeltaUsd,

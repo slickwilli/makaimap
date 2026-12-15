@@ -290,6 +290,9 @@ async function main() {
       `  [${r.ratePath.padEnd(22)} | ${r.clusterOmCase.padEnd(4)} $${r.clusterAnnualOmPerHomeUsd}/yr] Base NPC ${fmtM(r.baseMidpointNpcSavingsUsd)} | Central NPC ${fmtM(r.centralBenchmarkNpcSavingsUsd)} | Statewide Δ ${fmtM(r.lifecycleMinusCapitalDeltaUsd)} | Decent-Only Δ ${fmtM(r.decentralizedOnlyDeltaUsd)}`
     );
   }
+  console.log(
+    `  Full 3×3×3 cross (3 rate paths × 3 repl × 3 cluster O&M @3%, 6 kgal): Base NPC ${fmtM(la.coreRangeAt3Pct.withClusterOmBaseNpcMinUsd)} to ${fmtM(la.coreRangeAt3Pct.withClusterOmBaseNpcMaxUsd)} | Central NPC ${fmtM(la.coreRangeAt3Pct.withClusterOmCentralNpcMinUsd)} to ${fmtM(la.coreRangeAt3Pct.withClusterOmCentralNpcMaxUsd)}`
+  );
   console.log('\nSewer Extension Evidence Split @3% (Mapped County Mains vs. Kauaʻi WWTP Fallback):');
   for (const s of la.sewerExtEvidenceSplitAt3Pct) {
     console.log(
