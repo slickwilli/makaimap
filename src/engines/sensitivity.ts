@@ -15,6 +15,7 @@ import {
   ASSUMED_ANNUAL_INFLATION_RATE,
   BASE_ROUTING_TORTUOSITY_FACTOR,
   CENTRAL_LAND_RME_ADDER_PER_HOME,
+  CLUSTER_OM_ANNUAL_BY_CASE,
   COUNTY_SEWER_SCHEDULES,
   DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
   DEFAULT_REAL_DISCOUNT_RATE,
@@ -36,6 +37,7 @@ import {
   getCountyAnnualSewerUtility,
   presentValueAnnuityFactor,
   presentValueReplacementSchedule,
+  type ClusterOmCaseId,
   type ReplacementCaseId,
   type SewerRatePathId,
   type SewerUsageBenchmarkId,
@@ -151,6 +153,16 @@ export interface LifecycleSliceBreakdown extends LifecycleDeltaBreakdown {
   centralNpcSavingsUsd: number;
 }
 
+export interface ClusterOmSensitivityRow extends LifecycleDeltaBreakdown {
+  ratePath: SewerRatePathId;
+  clusterOmCase: ClusterOmCaseId;
+  clusterAnnualOmPerHomeUsd: number;
+  baseMidpointNpcSavingsUsd: number;
+  centralBenchmarkNpcSavingsUsd: number;
+  /** Decentralized-only (753 clusters) lifecycle-minus-capital delta at this cluster O&M rate. */
+  decentralizedOnlyDeltaUsd: number;
+}
+
 export interface LifecycleSensitivityAnalysis {
   discountRate: number;
   horizonYears: number;
@@ -159,30 +171,43 @@ export interface LifecycleSensitivityAnalysis {
   defaultUsageKgalPerMo: number;
   defaultRatePath: SewerRatePathId;
   defaultReplacementCase: ReplacementCaseId;
+  defaultClusterOmCase: ClusterOmCaseId;
   defaultPostScheduleRealEscalation: number;
+  costPerspectiveNote: string;
   countyYear1MonthlyBillsUsd: Record<
     HawaiiCounty,
     { low4Kgal: number; median6Kgal: number; high9Kgal: number; sourceUrl: string; retrievedDate: string }
   >;
-  /** Item 5 core matrix: flat_rates / scheduled_escalation / scheduled_with_bill183 × low / mid / high replacement at 3% (median 6 kgal, 0% post-schedule real esc). */
+  /** Item 5 core matrix: flat_rates / scheduled_escalation / scheduled_with_bill183 × low / mid / high replacement at 3% (median 6 kgal, 0% post-schedule real esc, mid cluster O&M $360/yr). */
   matrixAt3Pct: LifecycleMatrixRow[];
+  /** Decentralized cluster O&M sensitivity: low ($300/yr), mid ($360/yr), high ($600/yr) at 3% (mid replacement, 6 kgal median). */
+  clusterOmRowsAt3Pct: ClusterOmSensitivityRow[];
   /** Low (4 kgal), median (6 kgal), high (9 kgal) usage benchmark sensitivity at 3% (mid replacement). */
   usageBenchmarkRowsAt3Pct: LifecycleMatrixRow[];
   /** Post-schedule real escalation (0%, 1%, 2%) sensitivity at 3% (mid replacement, median 6 kgal). */
   postScheduleEscalationRowsAt3Pct: LifecycleMatrixRow[];
   /** Split by cluster strategy (sewer_extension vs decentralized_cluster) for scheduled_escalation and scheduled_with_bill183 (mid replacement, 6 kgal, 3%). */
   byClusterTypeAt3Pct: LifecycleSliceBreakdown[];
+  /** Sewer-extension evidence split: mapped county mains (283 clusters: Honolulu, Maui, Hawaiʻi) vs. Kauaʻi WWTP-proximity fallback (59 clusters, no published mains). */
+  sewerExtEvidenceSplitAt3Pct: LifecycleSliceBreakdown[];
   /** Split by county (Honolulu, Maui, Kauai, Hawaii) for scheduled_escalation and scheduled_with_bill183 (mid replacement, 6 kgal, 3%). */
   byCountyAt3Pct: LifecycleSliceBreakdown[];
-  /** Min..max range across the core 3x3 Item 5 matrix (flat / adopted / Bill 183 × low / high replacement). */
+  /** Min..max range across the core 3x3 Item 5 matrix (flat / adopted / Bill 183 × low / high replacement) and full O&M + rate + replacement range. */
   coreRangeAt3Pct: {
     baseMidpointNpcMinUsd: number;
     baseMidpointNpcMaxUsd: number;
     centralBenchmarkNpcMinUsd: number;
     centralBenchmarkNpcMaxUsd: number;
+    /** Extended min..max including low ($300/yr) to high ($600/yr) decentralized cluster O&M. */
+    withClusterOmBaseNpcMinUsd: number;
+    withClusterOmBaseNpcMaxUsd: number;
+    withClusterOmCentralNpcMinUsd: number;
+    withClusterOmCentralNpcMaxUsd: number;
     replacementDeltaLowUsd: number;
     replacementDeltaMidUsd: number;
     replacementDeltaHighUsd: number;
+    /** Statewide NPC delta if Kauaʻi's 59 unmapped-main WWTP-fallback clusters use decentralized O&M/replacements instead of municipal sewer bills. */
+    kauaiFallbackReclassifiedDeltaUsd: number;
   };
 }
 
@@ -592,6 +617,7 @@ function evaluateLifecycleGroup(
   opts: {
     ratePath: SewerRatePathId;
     replacementCase: ReplacementCaseId;
+    clusterOmCase?: ClusterOmCaseId;
     usageBenchmark: SewerUsageBenchmarkId;
     postScheduleRealEscalation: number;
     discountRate: number;
@@ -607,6 +633,8 @@ function evaluateLifecycleGroup(
   centralNpcSavingsUsd: number;
 } {
   const pvAnnuity = presentValueAnnuityFactor(opts.discountRate, LIFECYCLE_HORIZON_YEARS);
+  const clusterAnnualOmPerHome =
+    CLUSTER_OM_ANNUAL_BY_CASE[opts.clusterOmCase ?? 'mid'] ?? ANNUAL_OM_CLUSTER_PER_HOME;
   const sewerPvByCounty: Record<HawaiiCounty, number> = {
     Honolulu: computeSewerUtilityPvPerHome({
       county: 'Honolulu',
@@ -675,7 +703,7 @@ function evaluateLifecycleGroup(
     const standOmPv = it.standaloneNonSewerAnnualOm * pvAnnuity;
     const clustOmPv =
       it.strategy === 'decentralized_cluster'
-        ? it.parcelCount * ANNUAL_OM_CLUSTER_PER_HOME * pvAnnuity
+        ? it.parcelCount * clusterAnnualOmPerHome * pvAnnuity
         : 0;
     omServiceDelta += standOmPv - clustOmPv;
 
@@ -1083,7 +1111,43 @@ export function computeClusterSensitivity(
     };
   };
 
+  const decentItems = clusterMetricsList.filter((c) => c.strategy === 'decentralized_cluster');
+  const clusterOmRowsAt3Pct: ClusterOmSensitivityRow[] = [];
+  for (const rp of ['scheduled_escalation', 'scheduled_with_bill183'] as SewerRatePathId[]) {
+    for (const omCase of ['low', 'mid', 'high'] as ClusterOmCaseId[]) {
+      const fullRes = evaluateLifecycleGroup(clusterMetricsList, {
+        ratePath: rp,
+        replacementCase: 'mid',
+        clusterOmCase: omCase,
+        usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+        postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+        discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+      });
+      const decRes = evaluateLifecycleGroup(decentItems, {
+        ratePath: rp,
+        replacementCase: 'mid',
+        clusterOmCase: omCase,
+        usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+        postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+        discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+      });
+      clusterOmRowsAt3Pct.push({
+        ratePath: rp,
+        clusterOmCase: omCase,
+        clusterAnnualOmPerHomeUsd: CLUSTER_OM_ANNUAL_BY_CASE[omCase],
+        baseMidpointNpcSavingsUsd: fullRes.baseNpcSavingsUsd,
+        centralBenchmarkNpcSavingsUsd: fullRes.centralNpcSavingsUsd,
+        lifecycleMinusCapitalDeltaUsd: fullRes.lifecycleMinusCapitalDeltaUsd,
+        sewerBillsDeltaUsd: fullRes.sewerBillsDeltaUsd,
+        omServiceDeltaUsd: fullRes.omServiceDeltaUsd,
+        replacementDeltaUsd: fullRes.replacementDeltaUsd,
+        decentralizedOnlyDeltaUsd: decRes.lifecycleMinusCapitalDeltaUsd,
+      });
+    }
+  }
+
   const byClusterTypeAt3Pct: LifecycleSliceBreakdown[] = [];
+  const sewerExtEvidenceSplitAt3Pct: LifecycleSliceBreakdown[] = [];
   for (const rp of ['scheduled_escalation', 'scheduled_with_bill183'] as SewerRatePathId[]) {
     byClusterTypeAt3Pct.push(
       buildSlice(
@@ -1092,14 +1156,50 @@ export function computeClusterSensitivity(
         rp,
         clusterMetricsList.filter((c) => c.strategy === 'sewer_extension')
       ),
+      buildSlice('decentralized_cluster', 'Decentralized Cluster Plant', rp, decentItems)
+    );
+    sewerExtEvidenceSplitAt3Pct.push(
       buildSlice(
-        'decentralized_cluster',
-        'Decentralized Cluster Plant',
+        'sewer_ext_mapped_main',
+        'Sewer Ext. (Mapped County Mains: Oʻahu, Maui, Hawaiʻi)',
         rp,
-        clusterMetricsList.filter((c) => c.strategy === 'decentralized_cluster')
+        clusterMetricsList.filter((c) => c.strategy === 'sewer_extension' && c.county !== 'Kauai')
+      ),
+      buildSlice(
+        'sewer_ext_kauai_fallback',
+        'Sewer Ext. (Kauaʻi WWTP Fallback — No Mapped Mains)',
+        rp,
+        clusterMetricsList.filter((c) => c.strategy === 'sewer_extension' && c.county === 'Kauai')
       )
     );
   }
+
+  // Compute exact lifecycle impact if Kauaʻi's 59 unmapped-main WWTP-fallback clusters
+  // were treated as decentralized cluster plants instead of municipal sewer extensions
+  const kauaiFallbackItems = clusterMetricsList.filter(
+    (c) => c.strategy === 'sewer_extension' && c.county === 'Kauai'
+  );
+  const kauaiAsSewer = evaluateLifecycleGroup(kauaiFallbackItems, {
+    ratePath: 'scheduled_escalation',
+    replacementCase: 'mid',
+    clusterOmCase: 'mid',
+    usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+    postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+    discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+  });
+  const kauaiAsDecent = evaluateLifecycleGroup(
+    kauaiFallbackItems.map((c) => ({ ...c, strategy: 'decentralized_cluster' as ClusterStrategy })),
+    {
+      ratePath: 'scheduled_escalation',
+      replacementCase: 'mid',
+      clusterOmCase: 'mid',
+      usageBenchmark: DEFAULT_SEWER_USAGE_BENCHMARK,
+      postScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+      discountRate: DEFAULT_REAL_DISCOUNT_RATE,
+    }
+  );
+  const kauaiFallbackReclassifiedDeltaUsd =
+    kauaiAsDecent.lifecycleMinusCapitalDeltaUsd - kauaiAsSewer.lifecycleMinusCapitalDeltaUsd;
 
   const countyOrder: HawaiiCounty[] = ['Honolulu', 'Maui', 'Kauai', 'Hawaii'];
   const countyLabels: Record<HawaiiCounty, string> = {
@@ -1124,6 +1224,11 @@ export function computeClusterSensitivity(
 
   const baseVals = matrixAt3Pct.map((r) => r.baseMidpointNpcSavingsUsd);
   const centralVals = matrixAt3Pct.map((r) => r.centralBenchmarkNpcSavingsUsd);
+  const allBaseVals = [...baseVals, ...clusterOmRowsAt3Pct.map((r) => r.baseMidpointNpcSavingsUsd)];
+  const allCentralVals = [
+    ...centralVals,
+    ...clusterOmRowsAt3Pct.map((r) => r.centralBenchmarkNpcSavingsUsd),
+  ];
   const replLowRow = matrixAt3Pct.find(
     (r) => r.ratePath === 'scheduled_escalation' && r.replacementCase === 'low'
   )!;
@@ -1296,21 +1401,31 @@ export function computeClusterSensitivity(
       defaultUsageKgalPerMo: SEWER_USAGE_BENCHMARKS_KGAL[DEFAULT_SEWER_USAGE_BENCHMARK],
       defaultRatePath: 'scheduled_escalation',
       defaultReplacementCase: 'mid',
+      defaultClusterOmCase: 'mid',
       defaultPostScheduleRealEscalation: DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
+      costPerspectiveNote:
+        'Mixed cost perspective: capital estimates represent full project engineering cost, whereas municipal sewer bills represent homeowner ratepayer charges (which bundle O&M + systemwide capital recovery, and in General-Fund-subsidized counties like Hawaiʻi County active $52/mo rates understate true county/public lifecycle cost).',
       countyYear1MonthlyBillsUsd,
       matrixAt3Pct,
+      clusterOmRowsAt3Pct,
       usageBenchmarkRowsAt3Pct,
       postScheduleEscalationRowsAt3Pct,
       byClusterTypeAt3Pct,
+      sewerExtEvidenceSplitAt3Pct,
       byCountyAt3Pct,
       coreRangeAt3Pct: {
         baseMidpointNpcMinUsd: Math.min(...baseVals),
         baseMidpointNpcMaxUsd: Math.max(...baseVals),
         centralBenchmarkNpcMinUsd: Math.min(...centralVals),
         centralBenchmarkNpcMaxUsd: Math.max(...centralVals),
+        withClusterOmBaseNpcMinUsd: Math.min(...allBaseVals),
+        withClusterOmBaseNpcMaxUsd: Math.max(...allBaseVals),
+        withClusterOmCentralNpcMinUsd: Math.min(...allCentralVals),
+        withClusterOmCentralNpcMaxUsd: Math.max(...allCentralVals),
         replacementDeltaLowUsd: replLowRow.replacementDeltaUsd,
         replacementDeltaMidUsd: replMidRow.replacementDeltaUsd,
         replacementDeltaHighUsd: replHighRow.replacementDeltaUsd,
+        kauaiFallbackReclassifiedDeltaUsd,
       },
     },
   };

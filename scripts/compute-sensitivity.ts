@@ -284,6 +284,21 @@ async function main() {
       `  [${s.ratePath.padEnd(22)} | ${s.label.padEnd(27)}] ${String(s.clusterCount).padStart(4)} clust (${String(s.parcelCount).padStart(5)} parcels) | Base Cap ${fmtM(s.baseCapitalSavingsUsd)} -> NPC ${fmtM(s.baseNpcSavingsUsd)} | Δ ${fmtM(s.lifecycleMinusCapitalDeltaUsd)} (Sewer ${fmtM(s.sewerBillsDeltaUsd)}, O&M ${fmtM(s.omServiceDeltaUsd)}, Repl ${fmtM(s.replacementDeltaUsd)})`
     );
   }
+  console.log('\nDecentralized Cluster O&M Sensitivity @3% (mid replacement, 6 kgal median, 0% post-schedule real esc):');
+  for (const r of la.clusterOmRowsAt3Pct) {
+    console.log(
+      `  [${r.ratePath.padEnd(22)} | ${r.clusterOmCase.padEnd(4)} $${r.clusterAnnualOmPerHomeUsd}/yr] Base NPC ${fmtM(r.baseMidpointNpcSavingsUsd)} | Central NPC ${fmtM(r.centralBenchmarkNpcSavingsUsd)} | Statewide Δ ${fmtM(r.lifecycleMinusCapitalDeltaUsd)} | Decent-Only Δ ${fmtM(r.decentralizedOnlyDeltaUsd)}`
+    );
+  }
+  console.log('\nSewer Extension Evidence Split @3% (Mapped County Mains vs. Kauaʻi WWTP Fallback):');
+  for (const s of la.sewerExtEvidenceSplitAt3Pct) {
+    console.log(
+      `  [${s.ratePath.padEnd(22)} | ${s.label.padEnd(54)}] ${String(s.clusterCount).padStart(3)} clust (${String(s.parcelCount).padStart(5)} parcels) | Base Cap ${fmtM(s.baseCapitalSavingsUsd)} -> NPC ${fmtM(s.baseNpcSavingsUsd)} | Δ ${fmtM(s.lifecycleMinusCapitalDeltaUsd)} (Sewer ${fmtM(s.sewerBillsDeltaUsd)}, O&M ${fmtM(s.omServiceDeltaUsd)}, Repl ${fmtM(s.replacementDeltaUsd)})`
+    );
+  }
+  console.log(
+    `  Kauaʻi 59 WWTP-fallback clusters reclassified as decentralized (lifecycle-only delta @3%, mid O&M/repl): ${fmtM(la.coreRangeAt3Pct.kauaiFallbackReclassifiedDeltaUsd)}`
+  );
   console.log('\nSplit by County @3% (mid replacement, 6 kgal median, 0% post-schedule real esc):');
   for (const s of la.byCountyAt3Pct) {
     console.log(

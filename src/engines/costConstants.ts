@@ -64,8 +64,24 @@ export const ANNUAL_OM_CONVENTIONAL_SEPTIC = 175;
 /** Conceptual annual routine O&M for residential ATU (power + DOH-mandated service contract) in $/yr/home (placeholder benchmark). */
 export const ANNUAL_OM_ATU = 550;
 
-/** Conceptual annual routine O&M for a decentralized neighborhood cluster system in $/yr/home (placeholder benchmark). */
+/** Conceptual annual routine O&M for a decentralized neighborhood cluster system in $/yr/home (mid placeholder; see CLUSTER_OM_ANNUAL_BY_CASE for low/mid/high range). */
 export const ANNUAL_OM_CLUSTER_PER_HOME = 360;
+
+export type ClusterOmCaseId = 'low' | 'mid' | 'high';
+
+/**
+ * Low / Mid / High annual routine O&M benchmarks for decentralized cluster plants ($/yr/home, placeholders).
+ * Captures uncertainty in RME administration, certified operator visits, energy, and DOH compliance sampling:
+ * low ($300/yr = $25/mo), mid ($360/yr = $30/mo), high ($600/yr = $50/mo, above residential ATU routine service).
+ */
+export const CLUSTER_OM_ANNUAL_BY_CASE: Record<ClusterOmCaseId, number> = {
+  /** Optimistic shared RME/STEP O&M per home ($25/mo placeholder). */
+  low: 300,
+  /** Baseline shared cluster O&M per home ($30/mo placeholder). */
+  mid: 360,
+  /** Upper-bound RME + certified operator + energy + compliance monitoring ($50/mo placeholder). */
+  high: 600,
+};
 
 /** Standard 30-year wastewater infrastructure lifecycle analysis horizon in years (EPA/CWSRF planning convention). */
 export const LIFECYCLE_HORIZON_YEARS = 30;
@@ -141,7 +157,10 @@ export interface CountySewerScheduleSpec {
 
 /**
  * Primary-source FY2027–FY2032 county single-family residential sewer schedules.
- * Note: Municipal sewer bills bundle treatment O&M AND systemwide capital/debt recovery.
+ * Cost-perspective note: Capital figures represent project engineering cost, whereas
+ * municipal sewer bills represent homeowner ratepayer bills (which bundle O&M and
+ * systemwide capital recovery, and in General-Fund-subsidized counties like Hawaiʻi
+ * County's active $52/mo rate understate full utility/county cost).
  */
 export const COUNTY_SEWER_SCHEDULES: Record<HawaiiCounty, CountySewerScheduleSpec> = {
   Honolulu: {

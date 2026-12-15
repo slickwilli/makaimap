@@ -354,6 +354,7 @@ describe('Cluster Cost Sensitivity Engine', () => {
       tmk: `1410230${10 + i}`,
       lon: -157.695 + i * 0.00025,
       lat: 21.335 + (i % 2) * 0.00018,
+      nearestSewerMainM: 900,
     }));
     const feasMap = new Map(lots.map((l) => [l.id, evaluateParcelFeasibility(l)]));
     const opt = runClusterOptimization(lots, feasMap, {
@@ -419,6 +420,21 @@ describe('Cluster Cost Sensitivity Engine', () => {
         row.baseMidpointNpcSavingsUsd
       );
     }
+
+    // Decentralized cluster O&M sensitivity ($300 < $360 < $600 -> higher O&M reduces savings)
+    expect(sensA.lifecycleAnalysis.clusterOmRowsAt3Pct.length).toBe(6);
+    const omLow = sensA.lifecycleAnalysis.clusterOmRowsAt3Pct.find(
+      (r) => r.ratePath === 'scheduled_escalation' && r.clusterOmCase === 'low'
+    )!;
+    const omMid = sensA.lifecycleAnalysis.clusterOmRowsAt3Pct.find(
+      (r) => r.ratePath === 'scheduled_escalation' && r.clusterOmCase === 'mid'
+    )!;
+    const omHigh = sensA.lifecycleAnalysis.clusterOmRowsAt3Pct.find(
+      (r) => r.ratePath === 'scheduled_escalation' && r.clusterOmCase === 'high'
+    )!;
+    expect(omLow.baseMidpointNpcSavingsUsd).toBeGreaterThan(omMid.baseMidpointNpcSavingsUsd);
+    expect(omMid.baseMidpointNpcSavingsUsd).toBeGreaterThan(omHigh.baseMidpointNpcSavingsUsd);
+    expect(sensA.lifecycleAnalysis.costPerspectiveNote).toContain('ratepayer');
   });
 });
 
