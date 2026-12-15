@@ -9,7 +9,8 @@ import {
   ANNUAL_OM_ATU,
   ANNUAL_OM_CLUSTER_PER_HOME,
   ANNUAL_OM_CONVENTIONAL_SEPTIC,
-  ANNUAL_OM_SEWER_UTILITY_PER_HOME,
+  countyFromTmk,
+  getCountyAnnualSewerUtility,
 } from './costConstants';
 
 const METERS_TO_FEET = 3.28084;
@@ -414,7 +415,7 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     costLow: sewerLow,
     costHigh: sewerHigh,
     costMid: Math.round((sewerLow + sewerHigh) / 2),
-    annualOmCost: ANNUAL_OM_SEWER_UTILITY_PER_HOME,
+    annualOmCost: getCountyAnnualSewerUtility(countyFromTmk(cp.tmk)),
     nitrogenRemovalPct: 90,
     timelineMonths: sewerDirect ? '4–9 mo' : '18–36 mo (group/CIP)',
     summary: sewerDirect

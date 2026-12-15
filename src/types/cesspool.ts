@@ -1,5 +1,7 @@
 export type PriorityLevel = 1 | 2 | 3;
 
+export type HawaiiCounty = 'Honolulu' | 'Kauai' | 'Maui' | 'Hawaii';
+
 export interface RegionManifestEntry {
   id: string;
   name: string;

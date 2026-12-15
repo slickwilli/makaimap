@@ -15,9 +15,11 @@ import {
   CLUSTER_SMA_PERMIT_ALLOWANCE,
   DECENTRALIZED_PLANT_FIXED_COST,
   DECENTRALIZED_PLANT_PER_HOME_COST,
+  DEFAULT_REAL_DISCOUNT_RATE,
   ENGINEERING_CONTINGENCY_MULTIPLIER,
   GRAVITY_HOOKUP_COST_PER_HOME,
   GRAVITY_PIPE_UNIT_COST_PER_M,
+  LIFECYCLE_HORIZON_YEARS,
   SEWER_TIEIN_FIXED_COST,
   SEWER_TIEIN_PER_HOME_FEE,
   SEWER_TRUNK_MIN_LENGTH_M,
@@ -25,8 +27,12 @@ import {
   SEWER_TRUNK_UNIT_COST_PER_M,
   STEP_HOOKUP_COST_PER_HOME,
   STEP_PIPE_UNIT_COST_PER_M,
+  countyFromTmk,
 } from './costConstants';
-import { evaluateSingleClusterRobustness } from './sensitivity';
+import {
+  evaluateSingleClusterRobustness,
+  getStandaloneReplacementPv,
+} from './sensitivity';
 
 const DEG_LAT_METERS = 111320;
 const COS_OAHU_LAT = Math.cos((21.41 * Math.PI) / 180);
@@ -296,6 +302,7 @@ export function runClusterOptimization(
     let individualHighTotal = 0;
     let individualConvMidTotal = 0;
     let individualAnnualOmTotal = 0;
+    let individualReplacementPv3Total = 0;
     let totalEffluentGpd = 0;
     let totalAnnualNitrogenKg = 0;
 
@@ -311,6 +318,11 @@ export function runClusterOptimization(
         individualLowTotal += feas.recommendedIndividual.costLow;
         individualHighTotal += feas.recommendedIndividual.costHigh;
         individualAnnualOmTotal += feas.recommendedIndividual.annualOmCost;
+        individualReplacementPv3Total += getStandaloneReplacementPv(
+          feas.recommendedIndividual.type,
+          DEFAULT_REAL_DISCOUNT_RATE,
+          LIFECYCLE_HORIZON_YEARS
+        );
         const convOpt = feas.options.find((o) => o.type === 'conventional_septic');
         individualConvMidTotal += convOpt ? convOpt.costMid : 30500;
         totalAnnualNitrogenKg += feas.annualNitrogenKg;
@@ -320,6 +332,11 @@ export function runClusterOptimization(
         individualHighTotal += 45000;
         individualConvMidTotal += 30500;
         individualAnnualOmTotal += ANNUAL_OM_ATU;
+        individualReplacementPv3Total += getStandaloneReplacementPv(
+          'atu',
+          DEFAULT_REAL_DISCOUNT_RATE,
+          LIFECYCLE_HORIZON_YEARS
+        );
         totalAnnualNitrogenKg += (m.nitrogenKgDay || 0.14) * 365;
       }
 
@@ -412,16 +429,20 @@ export function runClusterOptimization(
         ENGINEERING_CONTINGENCY_MULTIPLIER
     );
 
+    const clusterCounty = countyFromTmk(members[0].tmk);
     const { robustnessTier, savingScenarioIds, lifecycleSavings3PctUsd } =
       evaluateSingleClusterRobustness({
         breakdown: costBreakdown,
         strategy,
+        collectionTech,
+        county: clusterCounty,
         parcelCount: count,
         standaloneLowUsd: individualLowTotal,
         standaloneMidUsd: individualTotal,
         standaloneHighUsd: individualHighTotal,
         standaloneConvMidUsd: individualConvMidTotal,
         standaloneAnnualOmUsd: individualAnnualOmTotal || count * ANNUAL_OM_CONVENTIONAL_SEPTIC,
+        standaloneReplacementPv3Usd: individualReplacementPv3Total,
       });
 
     const totalSavings = individualTotal - clusterTotalCost;
@@ -438,9 +459,10 @@ export function runClusterOptimization(
         : 999;
 
     /**
-     * Multi-criteria Planner ROI Score (0–100):
-     * - Base capital savings % : up to 18 pts (was 24 pts; 6 pts reallocated to stress robustness)
-     * - Stress robustness tier : up to  6 pts (6 severe, 4 moderate, 2 base-only, 0 does-not-save)
+     * Multi-criteria Planner ROI Score (0–100), intentionally decoupled from
+     * stress-scenario definitions so changing sensitivity parameters does not
+     * perturb base rankings (robustnessTier is exposed as an orthogonal filter):
+     * - Base capital savings % : up to 24 pts
      * - Urgency (P1/SLR/UIC)   : up to 37 pts (22 P1 + 11 SLR + 4 Above-UIC)
      * - Tight-lot HAR unlock   : up to 13 pts
      * - 10-yr $/kg N efficiency: up to 16 pts
@@ -450,15 +472,7 @@ export function runClusterOptimization(
     const p1Share = p1 / count;
     const tightShare = tightLots / count;
     const slrShare = slrCount / count;
-    const savingsScore = Math.max(0, Math.min(18, (savingsPct + 5) * 0.345));
-    const robustnessScore =
-      robustnessTier === 'saves_severe_stress'
-        ? 6
-        : robustnessTier === 'saves_moderate_stress'
-          ? 4
-          : robustnessTier === 'saves_base_only'
-            ? 2
-            : 0;
+    const savingsScore = Math.max(0, Math.min(24, (savingsPct + 5) * 0.46));
     const urgencyScore = p1Share * 22 + slrShare * 11 + (uicAboveCount / count) * 4;
     const unlockScore = tightShare * 13;
     const efficiencyScore = Math.max(0, Math.min(16, 20 - costPerKgNitrogen10Yr / 8));
@@ -470,7 +484,6 @@ export function runClusterOptimization(
         98,
         Math.round(
           savingsScore +
-            robustnessScore +
             urgencyScore +
             unlockScore +
             efficiencyScore +

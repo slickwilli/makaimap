@@ -11,12 +11,14 @@ import {
 import {
   BASE_ROUTING_TORTUOSITY_FACTOR,
   CLUSTER_SMA_PERMIT_ALLOWANCE,
+  COUNTY_ANNUAL_SEWER_UTILITY_USD,
   DECENTRALIZED_PLANT_FIXED_COST,
   DECENTRALIZED_PLANT_PER_HOME_COST,
   ENGINEERING_CONTINGENCY_MULTIPLIER,
   GRAVITY_HOOKUP_COST_PER_HOME,
   GRAVITY_PIPE_UNIT_COST_PER_M,
   LIFECYCLE_HORIZON_YEARS,
+  REPLACEMENT_SCHEDULE_ATU,
   SEWER_TIEIN_FIXED_COST,
   SEWER_TIEIN_PER_HOME_FEE,
   SEWER_TRUNK_MIN_LENGTH_M,
@@ -25,6 +27,7 @@ import {
   STEP_HOOKUP_COST_PER_HOME,
   STEP_PIPE_UNIT_COST_PER_M,
   presentValueAnnuityFactor,
+  presentValueReplacementSchedule,
 } from '../costConstants';
 import type { CesspoolRecord, ParcelFeasibility, RegionDataset } from '../../types/cesspool';
 
@@ -255,9 +258,28 @@ describe('Cluster Cost Sensitivity Engine', () => {
     );
     expect(Math.abs(doublePipeCap - baseCap - expectedPipeAndTrunkDelta)).toBeLessThanOrEqual(1);
 
+    // Stress routing tortuosity to 1.45x: collection scales by 1.45/1.22 AND trunk scales by 1.45/1.15
+    const stressTortCap = computeScenarioClusterCapital(cl.costBreakdown, cl.parcelCount, {
+      tortuosityFactor: 1.45,
+      trunkTortuosityFactor: 1.45,
+      pipeUnitCostMult: 1.0,
+      nonPipeCostMult: 1.0,
+      governanceLandAdderPerHome: 0,
+    });
+    const expectedTortTotal = Math.round(
+      (cl.costBreakdown.collectionPipeCost * (1.45 / BASE_ROUTING_TORTUOSITY_FACTOR) +
+        cl.costBreakdown.trunkExtensionCost * (1.45 / SEWER_TRUNK_TORTUOSITY_FACTOR) +
+        cl.costBreakdown.hookupsCost +
+        cl.costBreakdown.treatmentOrTieInFixedCost +
+        cl.costBreakdown.smaAllowanceCost) *
+        ENGINEERING_CONTINGENCY_MULTIPLIER
+    );
+    expect(Math.abs(stressTortCap - expectedTortTotal)).toBeLessThanOrEqual(1);
+
     // Double nonPipeCostMult only -> trunkExtensionCost must NOT be scaled
     const doubleNonPipeCap = computeScenarioClusterCapital(cl.costBreakdown, cl.parcelCount, {
       tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+      trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
       pipeUnitCostMult: 1.0,
       nonPipeCostMult: 2.0,
       governanceLandAdderPerHome: 0,
@@ -269,6 +291,25 @@ describe('Cluster Cost Sensitivity Engine', () => {
         ENGINEERING_CONTINGENCY_MULTIPLIER
     );
     expect(Math.abs(doubleNonPipeCap - baseCap - expectedNonPipeDelta)).toBeLessThanOrEqual(1);
+  });
+
+  it('applies county-specific sewer rates and 30-year replacement schedules in lifecycle NPC', () => {
+    const oahuSewerLot: CesspoolRecord = { ...sampleTightCoastal, tmk: '141016018', nearestSewerMainM: 35 };
+    const bigIslandSewerLot: CesspoolRecord = { ...sampleTightCoastal, tmk: '322016018', nearestSewerMainM: 35 };
+    const oahuFeas = evaluateParcelFeasibility(oahuSewerLot);
+    const biFeas = evaluateParcelFeasibility(bigIslandSewerLot);
+    expect(oahuFeas.recommendedIndividual.annualOmCost).toBe(COUNTY_ANNUAL_SEWER_UTILITY_USD.Honolulu);
+    expect(biFeas.recommendedIndividual.annualOmCost).toBe(COUNTY_ANNUAL_SEWER_UTILITY_USD.Hawaii);
+    expect(oahuFeas.recommendedIndividual.annualOmCost).toBeGreaterThan(
+      biFeas.recommendedIndividual.annualOmCost
+    );
+
+    const atuRepl0 = presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0, 30);
+    const atuRepl3 = presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0.03, 30);
+    const atuRepl5 = presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, 0.05, 30);
+    expect(atuRepl0).toBe(8000);
+    expect(atuRepl3).toBeLessThan(atuRepl0);
+    expect(atuRepl5).toBeLessThan(atuRepl3);
   });
 
   it('emits corner/central/symmetric scenarios, 30-yr lifecycle NPC at 0%/3%/5%, robustness tiers, and deterministic Monte Carlo', () => {

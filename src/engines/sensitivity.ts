@@ -4,12 +4,14 @@ import type {
   ClusterRobustnessTier,
   ClusterStrategy,
   ClusterZone,
+  CollectionTech,
+  HawaiiCounty,
   ParcelFeasibility,
+  SystemType,
 } from '../types/cesspool';
 import {
   ANNUAL_OM_CLUSTER_PER_HOME,
   ANNUAL_OM_CONVENTIONAL_SEPTIC,
-  ANNUAL_OM_SEWER_UTILITY_PER_HOME,
   BASE_ROUTING_TORTUOSITY_FACTOR,
   CENTRAL_LAND_RME_ADDER_PER_HOME,
   DEFAULT_REAL_DISCOUNT_RATE,
@@ -18,9 +20,18 @@ import {
   MONTE_CARLO_DISTRIBUTIONS,
   MONTE_CARLO_DRAWS,
   MONTE_CARLO_SEED,
+  REPLACEMENT_SCHEDULE_ATU,
+  REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME,
+  REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME,
+  REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC,
+  REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME,
   SENSITIVITY_DISCOUNT_RATES,
   SEVERE_LAND_RME_ADDER_PER_HOME,
+  SEWER_TRUNK_TORTUOSITY_FACTOR,
+  countyFromTmk,
+  getCountyAnnualSewerUtility,
   presentValueAnnuityFactor,
+  presentValueReplacementSchedule,
   type TriangularRange,
 } from './costConstants';
 
@@ -33,6 +44,8 @@ export interface SensitivityScenarioSpec {
   standaloneMode: 'low' | 'mid' | 'high' | 'all_conventional_mid';
   standaloneInflationMult: number;
   tortuosityFactor: number;
+  /** Optional override for trunk tortuosity; defaults to tortuosityFactor when omitted (except base/scaling checks where trunk stays at its 1.15 base). */
+  trunkTortuosityFactor?: number;
   pipeUnitCostMult: number;
   nonPipeCostMult: number;
   clusterInflationMult: number;
@@ -59,6 +72,7 @@ export interface SensitivityScenarioResult {
   standaloneMode: SensitivityScenarioSpec['standaloneMode'];
   standaloneInflationMult: number;
   tortuosityFactor: number;
+  trunkTortuosityFactor: number;
   pipeUnitCostMult: number;
   nonPipeCostMult: number;
   clusterInflationMult: number;
@@ -118,12 +132,13 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     standaloneMode: 'low',
     standaloneInflationMult: 1.0,
     tortuosityFactor: 1.45,
+    trunkTortuosityFactor: 1.45,
     pipeUnitCostMult: 1.25,
     nonPipeCostMult: 1.15,
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: SEVERE_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Corner case (pessimistic bound): low-end standalone vs. 1.45× routing tortuosity on collection & trunk pipe, +25% pipe cost, +15% plant/hookup, and +$8.5k/home land/easement/RME overhead.',
+      'Corner case (pessimistic stress): low-end standalone vs. 1.45× effective routing tortuosity on BOTH collection pipe (from 1.22×) and sewer trunk (from 1.15×), +25% pipe cost, +15% plant/hookup, and +$8.5k/home land/easement/RME placeholder.',
   },
   {
     id: 'moderate_stress',
@@ -132,12 +147,13 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     standaloneMode: 'low',
     standaloneInflationMult: 1.0,
     tortuosityFactor: 1.35,
+    trunkTortuosityFactor: 1.35,
     pipeUnitCostMult: 1.15,
     nonPipeCostMult: 1.05,
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: MODERATE_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Corner case (downside stress): low-end standalone vs. 1.35× routing tortuosity on collection & trunk pipe, +15% pipe cost, +5% plant/hookup, and +$5k/home land/easement/RME overhead.',
+      'Corner case (downside stress): low-end standalone vs. 1.35× effective routing tortuosity on BOTH collection pipe and sewer trunk, +15% pipe cost, +5% plant/hookup, and +$5k/home land/easement/RME placeholder.',
   },
   {
     id: 'all_conventional_counterfactual',
@@ -146,6 +162,7 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     standaloneMode: 'all_conventional_mid',
     standaloneInflationMult: 1.0,
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
     pipeUnitCostMult: 1.0,
     nonPipeCostMult: 1.0,
     clusterInflationMult: 1.0,
@@ -155,17 +172,18 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
   },
   {
     id: 'central_realistic',
-    label: 'Central Planning Case (Incl. Land/RME)',
+    label: 'Illustrative Central Case (Incl. $3.5k Land/RME)',
     scenarioKind: 'central',
     standaloneMode: 'mid',
     standaloneInflationMult: 1.0,
     tortuosityFactor: 1.25,
+    trunkTortuosityFactor: 1.25,
     pipeUnitCostMult: 1.05,
     nonPipeCostMult: 1.05,
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: CENTRAL_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Central case: midpoint standalone vs. 1.25× routing tortuosity, +5% pipe & non-pipe costs, and +$3.5k/home placeholder land/easement/RME allowance.',
+      'Illustrative central benchmark (contingent on placeholder +$3.5k/home land/easement/RME allowance): midpoint standalone vs. 1.25× routing tortuosity on collection & trunk pipe and +5% pipe & non-pipe costs.',
   },
   {
     id: 'base_midpoint',
@@ -174,40 +192,43 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     standaloneMode: 'mid',
     standaloneInflationMult: 1.0,
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
     pipeUnitCostMult: 1.0,
     nonPipeCostMult: 1.0,
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: 0,
     notes:
-      'Base engineering benchmark (central engineering only, excludes land/easement/RME): midpoint HAR 11-62 standalone vs. 1.22× MST base cluster engineering.',
+      'Base engineering benchmark (excludes land/easement/RME): midpoint HAR 11-62 standalone vs. 1.22× MST / 1.15× trunk base cluster engineering.',
   },
   {
     id: 'symmetric_plus15',
-    label: 'Symmetric Market Inflation (+15% Both)',
+    label: 'Market Inflation Scaling Check (+15% Both)',
     scenarioKind: 'symmetric',
     standaloneMode: 'mid',
     standaloneInflationMult: 1.15,
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
     pipeUnitCostMult: 1.0,
     nonPipeCostMult: 1.0,
     clusterInflationMult: 1.15,
     governanceLandAdderPerHome: CENTRAL_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Symmetric case: both standalone and cluster construction costs inflate +15% together, plus +$3.5k/home placeholder land/easement/RME allowance.',
+      'Market-inflation scaling check (not a downside stress test): inflating both standalone and cluster construction +15% scales dollar savings while holding percentage savings roughly constant (~27%), with a +$3.5k/home land/RME placeholder.',
   },
   {
     id: 'symmetric_plus30',
-    label: 'Symmetric Market Inflation (+30% Both)',
+    label: 'Market Inflation Scaling Check (+30% Both)',
     scenarioKind: 'symmetric',
     standaloneMode: 'mid',
     standaloneInflationMult: 1.3,
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
     pipeUnitCostMult: 1.0,
     nonPipeCostMult: 1.0,
     clusterInflationMult: 1.3,
     governanceLandAdderPerHome: CENTRAL_LAND_RME_ADDER_PER_HOME,
     notes:
-      'Symmetric case: both standalone and cluster construction costs inflate +30% together, plus +$3.5k/home placeholder land/easement/RME allowance.',
+      'Market-inflation scaling check (not a downside stress test): inflating both sides +30% scales dollar savings while percentage remains ~28%, with a +$3.5k/home land/RME placeholder.',
   },
   {
     id: 'high_standalone',
@@ -216,6 +237,7 @@ export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
     standaloneMode: 'high',
     standaloneInflationMult: 1.0,
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
     pipeUnitCostMult: 1.0,
     nonPipeCostMult: 1.0,
     clusterInflationMult: 1.0,
@@ -234,25 +256,34 @@ export const ROBUSTNESS_TIER_LABELS: Record<ClusterRobustnessTier, string> = {
 
 /**
  * Computes scenario cluster capital directly from the optimizer's explicit
- * component breakdown (no back-derived residuals). Both collection pipe and
- * municipal sewer trunk extension scale with routing tortuosity and pipe cost.
+ * component breakdown (no back-derived residuals). Collection pipe scales by
+ * (tortuosityFactor / 1.22) and municipal sewer trunk scales by
+ * (trunkTortuosityFactor / 1.15), so a 1.45× stress applies true 1.45× to both.
  */
 export function computeScenarioClusterCapital(
   breakdown: ClusterCostBreakdown,
   parcelCount: number,
   params: {
     tortuosityFactor: number;
+    trunkTortuosityFactor?: number;
     pipeUnitCostMult: number;
     nonPipeCostMult: number;
     clusterInflationMult?: number;
     governanceLandAdderPerHome: number;
   }
 ): number {
-  const routingRatio = params.tortuosityFactor / BASE_ROUTING_TORTUOSITY_FACTOR;
+  const collectionRoutingRatio = params.tortuosityFactor / BASE_ROUTING_TORTUOSITY_FACTOR;
+  const effectiveTrunkTort =
+    params.trunkTortuosityFactor ??
+    (params.tortuosityFactor === BASE_ROUTING_TORTUOSITY_FACTOR
+      ? SEWER_TRUNK_TORTUOSITY_FACTOR
+      : params.tortuosityFactor);
+  const trunkRoutingRatio = effectiveTrunkTort / SEWER_TRUNK_TORTUOSITY_FACTOR;
+
   const scaledCollectionPipe =
-    breakdown.collectionPipeCost * routingRatio * params.pipeUnitCostMult;
+    breakdown.collectionPipeCost * collectionRoutingRatio * params.pipeUnitCostMult;
   const scaledTrunkExtension =
-    breakdown.trunkExtensionCost * routingRatio * params.pipeUnitCostMult;
+    breakdown.trunkExtensionCost * trunkRoutingRatio * params.pipeUnitCostMult;
   const scaledNonPipe =
     (breakdown.hookupsCost + breakdown.treatmentOrTieInFixedCost + breakdown.smaAllowanceCost) *
     params.nonPipeCostMult;
@@ -266,11 +297,58 @@ export function computeScenarioClusterCapital(
   );
 }
 
-/** Annual cluster O&M cost per home based on collection/treatment strategy. */
-export function getClusterAnnualOmPerHome(strategy: ClusterStrategy): number {
+/** Annual cluster O&M cost per home using sourced county sewer schedules for sewer extensions. */
+export function getClusterAnnualOmPerHome(
+  strategy: ClusterStrategy,
+  county: HawaiiCounty
+): number {
   return strategy === 'sewer_extension'
-    ? ANNUAL_OM_SEWER_UTILITY_PER_HOME
+    ? getCountyAnnualSewerUtility(county)
     : ANNUAL_OM_CLUSTER_PER_HOME;
+}
+
+/** Present value of 30-yr mechanical replacement cycles for a standalone individual system. */
+export function getStandaloneReplacementPv(
+  systemType: SystemType,
+  discountRate: number,
+  horizonYears: number = LIFECYCLE_HORIZON_YEARS
+): number {
+  if (systemType === 'atu') {
+    return presentValueReplacementSchedule(REPLACEMENT_SCHEDULE_ATU, discountRate, horizonYears);
+  }
+  if (systemType === 'conventional_septic') {
+    return presentValueReplacementSchedule(
+      REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC,
+      discountRate,
+      horizonYears
+    );
+  }
+  return presentValueReplacementSchedule(
+    REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME,
+    discountRate,
+    horizonYears
+  );
+}
+
+/** Present value of 30-yr per-home mechanical replacement cycles for a cluster system. */
+export function getClusterReplacementPvPerHome(
+  strategy: ClusterStrategy,
+  collectionTech: CollectionTech,
+  discountRate: number,
+  horizonYears: number = LIFECYCLE_HORIZON_YEARS
+): number {
+  if (strategy === 'sewer_extension') {
+    return presentValueReplacementSchedule(
+      REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME,
+      discountRate,
+      horizonYears
+    );
+  }
+  const schedule =
+    collectionTech === 'low_pressure_step'
+      ? REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME
+      : REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME;
+  return presentValueReplacementSchedule(schedule, discountRate, horizonYears);
 }
 
 /**
@@ -280,12 +358,15 @@ export function getClusterAnnualOmPerHome(strategy: ClusterStrategy): number {
 export function evaluateSingleClusterRobustness(args: {
   breakdown: ClusterCostBreakdown;
   strategy: ClusterStrategy;
+  collectionTech: CollectionTech;
+  county: HawaiiCounty;
   parcelCount: number;
   standaloneLowUsd: number;
   standaloneMidUsd: number;
   standaloneHighUsd: number;
   standaloneConvMidUsd: number;
   standaloneAnnualOmUsd: number;
+  standaloneReplacementPv3Usd: number;
 }): {
   robustnessTier: ClusterRobustnessTier;
   savingScenarioIds: string[];
@@ -323,14 +404,23 @@ export function evaluateSingleClusterRobustness(args: {
   const pv3 = presentValueAnnuityFactor(DEFAULT_REAL_DISCOUNT_RATE, LIFECYCLE_HORIZON_YEARS);
   const baseClusterCap = computeScenarioClusterCapital(args.breakdown, args.parcelCount, {
     tortuosityFactor: BASE_ROUTING_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: SEWER_TRUNK_TORTUOSITY_FACTOR,
     pipeUnitCostMult: 1.0,
     nonPipeCostMult: 1.0,
     clusterInflationMult: 1.0,
     governanceLandAdderPerHome: 0,
   });
-  const clusterAnnualOm = getClusterAnnualOmPerHome(args.strategy) * args.parcelCount;
-  const standaloneNpc3 = args.standaloneMidUsd + args.standaloneAnnualOmUsd * pv3;
-  const clusterNpc3 = baseClusterCap + clusterAnnualOm * pv3;
+  const clusterAnnualOm = getClusterAnnualOmPerHome(args.strategy, args.county) * args.parcelCount;
+  const clusterReplPv3 =
+    getClusterReplacementPvPerHome(
+      args.strategy,
+      args.collectionTech,
+      DEFAULT_REAL_DISCOUNT_RATE,
+      LIFECYCLE_HORIZON_YEARS
+    ) * args.parcelCount;
+  const standaloneNpc3 =
+    args.standaloneMidUsd + args.standaloneAnnualOmUsd * pv3 + args.standaloneReplacementPv3Usd;
+  const clusterNpc3 = baseClusterCap + clusterAnnualOm * pv3 + clusterReplPv3;
 
   return {
     robustnessTier,
@@ -409,12 +499,20 @@ export function computeClusterSensitivity(
   let sumStandaloneHigh = 0;
   let sumStandaloneAnnualOm = 0;
   let sumClusterAnnualOm = 0;
-  let sumPipeAndTrunkWithEng = 0;
+  let sumCollectionPipeWithEng = 0;
+  let sumTrunkPipeWithEng = 0;
   let sumNonPipeWithEng = 0;
 
   const pvFactors = SENSITIVITY_DISCOUNT_RATES.map((rate) => ({
     rate,
     pv: presentValueAnnuityFactor(rate, LIFECYCLE_HORIZON_YEARS),
+    convReplPv: presentValueReplacementSchedule(
+      REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC,
+      rate,
+      LIFECYCLE_HORIZON_YEARS
+    ),
+    sumStandaloneReplPv: 0,
+    sumClusterReplPv: 0,
   }));
 
   const accum = specs.map((spec) => ({
@@ -422,9 +520,10 @@ export function computeClusterSensitivity(
     standaloneTotalUsd: 0,
     clusterTotalUsd: 0,
     positiveSavingsClusterCount: 0,
-    lifecycle: pvFactors.map(({ rate, pv }) => ({
+    lifecycle: pvFactors.map(({ rate, pv, convReplPv }) => ({
       rate,
       pv,
+      convReplPv,
       standaloneNpcUsd: 0,
       clusterNpcUsd: 0,
       positiveSavingsClusterCount: 0,
@@ -444,11 +543,14 @@ export function computeClusterSensitivity(
       let clConvMid = 0;
       let clStandAnnualOm = 0;
       let clConvAnnualOm = 0;
+      const clStandReplByRate = pvFactors.map(() => 0);
+      let firstTmk = '';
 
       for (const pid of cl.parcelIds) {
         const cp = cpById.get(pid);
         const feas = feasibilityById.get(pid);
         if (!cp || !feas) continue;
+        if (!firstTmk) firstTmk = cp.tmk;
         clusteredParcels++;
 
         const rec = feas.recommendedIndividual;
@@ -461,26 +563,46 @@ export function computeClusterSensitivity(
         clHigh += rec.costHigh;
         clStandAnnualOm += rec.annualOmCost;
 
+        for (let rIdx = 0; rIdx < pvFactors.length; rIdx++) {
+          clStandReplByRate[rIdx] += getStandaloneReplacementPv(
+            rec.type,
+            pvFactors[rIdx].rate,
+            LIFECYCLE_HORIZON_YEARS
+          );
+        }
+
         const convOpt = feas.options.find((o) => o.type === 'conventional_septic');
         clConvMid += convOpt ? convOpt.costMid : 30500;
         clConvAnnualOm += ANNUAL_OM_CONVENTIONAL_SEPTIC;
       }
 
-      const clClusterAnnualOm = getClusterAnnualOmPerHome(cl.strategy) * cl.parcelCount;
+      const county = countyFromTmk(firstTmk);
+      const clClusterAnnualOm = getClusterAnnualOmPerHome(cl.strategy, county) * cl.parcelCount;
+      const clClusterReplByRate = pvFactors.map(
+        ({ rate }) =>
+          getClusterReplacementPvPerHome(cl.strategy, cl.collectionTech, rate, LIFECYCLE_HORIZON_YEARS) *
+          cl.parcelCount
+      );
 
       sumStandaloneLow += clLow;
       sumStandaloneMid += clMid;
       sumStandaloneHigh += clHigh;
       sumStandaloneAnnualOm += clStandAnnualOm;
       sumClusterAnnualOm += clClusterAnnualOm;
-      sumPipeAndTrunkWithEng +=
-        (cl.costBreakdown.collectionPipeCost + cl.costBreakdown.trunkExtensionCost) *
-        cl.costBreakdown.engineeringMultiplier;
+      sumCollectionPipeWithEng +=
+        cl.costBreakdown.collectionPipeCost * cl.costBreakdown.engineeringMultiplier;
+      sumTrunkPipeWithEng +=
+        cl.costBreakdown.trunkExtensionCost * cl.costBreakdown.engineeringMultiplier;
       sumNonPipeWithEng +=
         (cl.costBreakdown.hookupsCost +
           cl.costBreakdown.treatmentOrTieInFixedCost +
           cl.costBreakdown.smaAllowanceCost) *
         cl.costBreakdown.engineeringMultiplier;
+
+      for (let rIdx = 0; rIdx < pvFactors.length; rIdx++) {
+        pvFactors[rIdx].sumStandaloneReplPv += clStandReplByRate[rIdx];
+        pvFactors[rIdx].sumClusterReplPv += clClusterReplByRate[rIdx];
+      }
 
       for (const row of accum) {
         const rawStand =
@@ -501,9 +623,14 @@ export function computeClusterSensitivity(
         const standAnnualOm =
           row.spec.standaloneMode === 'all_conventional_mid' ? clConvAnnualOm : clStandAnnualOm;
 
-        for (const lc of row.lifecycle) {
-          const standNpc = standCap + standAnnualOm * lc.pv;
-          const clustNpc = clustCap + clClusterAnnualOm * lc.pv;
+        for (let rIdx = 0; rIdx < row.lifecycle.length; rIdx++) {
+          const lc = row.lifecycle[rIdx];
+          const standRepl =
+            row.spec.standaloneMode === 'all_conventional_mid'
+              ? lc.convReplPv * cl.parcelCount
+              : clStandReplByRate[rIdx];
+          const standNpc = standCap + standAnnualOm * lc.pv + standRepl;
+          const clustNpc = clustCap + clClusterAnnualOm * lc.pv + clClusterReplByRate[rIdx];
           lc.standaloneNpcUsd += standNpc;
           lc.clusterNpcUsd += clustNpc;
           if (standNpc > clustNpc) lc.positiveSavingsClusterCount++;
@@ -512,7 +639,7 @@ export function computeClusterSensitivity(
     }
   }
 
-  // Seeded Monte Carlo simulation (default 2,000 draws)
+  // Seeded Monte Carlo simulation (default 2,000 draws; uniform parameter draw shared across all clusters)
   const seed = monteCarloOptions.seed ?? MONTE_CARLO_SEED;
   const draws = monteCarloOptions.draws ?? MONTE_CARLO_DRAWS;
   const rng = createMulberry32(seed);
@@ -527,14 +654,14 @@ export function computeClusterSensitivity(
     const landAdder = sampleTriangular(rng, MONTE_CARLO_DISTRIBUTIONS.governanceLandAdderPerHome);
     const sharedInfl = sampleTriangular(rng, MONTE_CARLO_DISTRIBUTIONS.sharedInflationMult);
 
-    // Piecewise linear interpolation from costLow (0) -> costMid (0.5) -> costHigh (1.0)
     const rawStand =
       pos <= 0.5
         ? sumStandaloneLow + (sumStandaloneMid - sumStandaloneLow) * (pos * 2)
         : sumStandaloneMid + (sumStandaloneHigh - sumStandaloneMid) * ((pos - 0.5) * 2);
     const standCap = rawStand * sharedInfl;
     const clustCap =
-      (sumPipeAndTrunkWithEng * (tort / BASE_ROUTING_TORTUOSITY_FACTOR) * pipeMult +
+      (sumCollectionPipeWithEng * (tort / BASE_ROUTING_TORTUOSITY_FACTOR) * pipeMult +
+        sumTrunkPipeWithEng * (tort / SEWER_TRUNK_TORTUOSITY_FACTOR) * pipeMult +
         sumNonPipeWithEng * nonPipeMult) *
         sharedInfl +
       landAdder * clusteredParcels;
@@ -544,7 +671,8 @@ export function computeClusterSensitivity(
 
     for (let j = 0; j < pvFactors.length; j++) {
       const omSav = (sumStandaloneAnnualOm - sumClusterAnnualOm) * pvFactors[j].pv;
-      mcLifecycleDraws[j][i] = capSav + omSav;
+      const replSav = pvFactors[j].sumStandaloneReplPv - pvFactors[j].sumClusterReplPv;
+      mcLifecycleDraws[j][i] = capSav + omSav + replSav;
     }
   }
 
@@ -568,6 +696,11 @@ export function computeClusterSensitivity(
     robustnessCounts,
     scenarios: accum.map((row) => {
       const savingsUsd = row.standaloneTotalUsd - row.clusterTotalUsd;
+      const effTrunkTort =
+        row.spec.trunkTortuosityFactor ??
+        (row.spec.tortuosityFactor === BASE_ROUTING_TORTUOSITY_FACTOR
+          ? SEWER_TRUNK_TORTUOSITY_FACTOR
+          : row.spec.tortuosityFactor);
       return {
         id: row.spec.id,
         label: row.spec.label,
@@ -575,6 +708,7 @@ export function computeClusterSensitivity(
         standaloneMode: row.spec.standaloneMode,
         standaloneInflationMult: row.spec.standaloneInflationMult,
         tortuosityFactor: row.spec.tortuosityFactor,
+        trunkTortuosityFactor: effTrunkTort,
         pipeUnitCostMult: row.spec.pipeUnitCostMult,
         nonPipeCostMult: row.spec.nonPipeCostMult,
         clusterInflationMult: row.spec.clusterInflationMult,

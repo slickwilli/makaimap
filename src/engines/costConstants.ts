@@ -7,6 +7,8 @@
  * construction estimates or regulatory determinations.
  */
 
+import type { HawaiiCounty } from '../types/cesspool';
+
 // --- Collection & Routing Constants ---
 
 /** Conceptual street/easement detour multiplier over Euclidean MST (placeholder benchmark). */
@@ -64,8 +66,66 @@ export const ANNUAL_OM_ATU = 550;
 /** Conceptual annual O&M for a decentralized neighborhood cluster system in $/yr/home (placeholder benchmark). */
 export const ANNUAL_OM_CLUSTER_PER_HOME = 360;
 
-/** Conceptual annual municipal county sewer utility billing in $/yr/home (derived from Honolulu/county residential sewer rates; placeholder benchmark). */
+/** Fallback statewide average annual municipal sewer utility bill in $/yr/home (see COUNTY_ANNUAL_SEWER_UTILITY_USD for sourced county rates). */
 export const ANNUAL_OM_SEWER_UTILITY_PER_HOME = 1150;
+
+/**
+ * Sourced FY2026–FY2027 county single-family residential municipal sewer utility schedules ($/yr/home).
+ * Note: Municipal sewer bills bundle treatment O&M AND systemwide capital/debt recovery.
+ */
+export const COUNTY_ANNUAL_SEWER_UTILITY_USD: Record<HawaiiCounty, number> = {
+  /** Honolulu ENV schedule effective Jul 1, 2026: $48.27/mo base + $11.83/kgal (after 20% irrigation credit) = $131.08/mo at 9,000 gal/mo benchmark. */
+  Honolulu: 1573,
+  /** Maui County DEM Wastewater FY2027 (Jul 1, 2026): $61.00/mo base + $4.60/kgal (9,000 gal cap) = $93.20/mo at 7,000 gal/mo typical usage. */
+  Maui: 1118,
+  /** Kauaʻi County DPW Bill 2874 (11%/yr phase-in, FY2026): ~$91.00/mo typical single-family residential benchmark. */
+  Kauai: 1092,
+  /** Hawaiʻi County DEM Wastewater Division active 2026 flat single-unit residential rate: $52.00/mo (proposed Bill 183 hikes start 2027). */
+  Hawaii: 624,
+};
+
+/** Derives Hawaiʻi county from the 1st digit (Division) of a 9-digit TMK (1=Honolulu, 2=Maui, 3=Hawaii, 4=Kauai). */
+export function countyFromTmk(tmk: string): HawaiiCounty {
+  const d = (tmk || '').replace(/\D/g, '')[0];
+  if (d === '2') return 'Maui';
+  if (d === '3') return 'Hawaii';
+  if (d === '4') return 'Kauai';
+  return 'Honolulu';
+}
+
+/** Returns sourced FY2026–FY2027 annual residential municipal sewer utility charge for a Hawaiʻi county. */
+export function getCountyAnnualSewerUtility(county: HawaiiCounty): number {
+  return COUNTY_ANNUAL_SEWER_UTILITY_USD[county] ?? ANNUAL_OM_SEWER_UTILITY_PER_HOME;
+}
+
+export interface ReplacementEvent {
+  year: number;
+  costUsd: number;
+}
+
+/** Placeholder 30-yr minor rehab for passive conventional septic (baffle/riser/distribution box at Yr 20; tank/bed lasts 30+ yrs). */
+export const REPLACEMENT_SCHEDULE_CONVENTIONAL_SEPTIC: readonly ReplacementEvent[] = [
+  { year: 20, costUsd: 1500 },
+];
+
+/** Placeholder 30-yr electromechanical replacement schedule for residential ATU (blowers, effluent pump, control panel/alarms; EPA 30-yr present-worth guidance). */
+export const REPLACEMENT_SCHEDULE_ATU: readonly ReplacementEvent[] = [
+  { year: 10, costUsd: 3500 },
+  { year: 20, costUsd: 4500 },
+];
+
+/** Placeholder 30-yr per-home mechanical/membrane overhaul + residential STEP pump replacement for STEP decentralized cluster at Yr 15. */
+export const REPLACEMENT_SCHEDULE_CLUSTER_STEP_PER_HOME: readonly ReplacementEvent[] = [
+  { year: 15, costUsd: 2800 },
+];
+
+/** Placeholder 30-yr per-home mechanical/membrane overhaul for gravity decentralized cluster at Yr 15 (no residential pumps). */
+export const REPLACEMENT_SCHEDULE_CLUSTER_GRAVITY_PER_HOME: readonly ReplacementEvent[] = [
+  { year: 15, costUsd: 1800 },
+];
+
+/** County sewer extensions carry $0 direct homeowner equipment replacement (systemwide capital recovery is bundled into monthly sewer bills). */
+export const REPLACEMENT_SCHEDULE_SEWER_EXTENSION_PER_HOME: readonly ReplacementEvent[] = [];
 
 /** Standard 30-year wastewater infrastructure lifecycle analysis horizon in years (EPA/CWSRF planning convention). */
 export const LIFECYCLE_HORIZON_YEARS = 30;
@@ -159,4 +219,19 @@ export function presentValueAnnuityFactor(
 ): number {
   if (discountRate <= 0) return years;
   return (1 - (1 + discountRate) ** -years) / discountRate;
+}
+
+/** Present value of discrete mid-lifecycle equipment replacement events within `horizonYears`. */
+export function presentValueReplacementSchedule(
+  schedule: readonly ReplacementEvent[],
+  discountRate: number,
+  horizonYears: number = LIFECYCLE_HORIZON_YEARS
+): number {
+  let pv = 0;
+  for (const ev of schedule) {
+    if (ev.year > 0 && ev.year <= horizonYears) {
+      pv += discountRate <= 0 ? ev.costUsd : ev.costUsd / (1 + discountRate) ** ev.year;
+    }
+  }
+  return pv;
 }
