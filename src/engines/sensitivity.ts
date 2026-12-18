@@ -17,20 +17,28 @@ import {
   CENTRAL_LAND_RME_ADDER_PER_HOME,
   CLUSTER_OM_ANNUAL_BY_CASE,
   COUNTY_SEWER_SCHEDULES,
+  DECENTRALIZED_PLANT_PER_HOME_COST,
   DEFAULT_POST_SCHEDULE_REAL_ESCALATION,
   DEFAULT_REAL_DISCOUNT_RATE,
   DEFAULT_SEWER_USAGE_BENCHMARK,
+  GRAVITY_HOOKUP_COST_PER_HOME,
   LIFECYCLE_HORIZON_YEARS,
   MODERATE_LAND_RME_ADDER_PER_HOME,
   MONTE_CARLO_DISTRIBUTIONS,
   MONTE_CARLO_DRAWS,
   MONTE_CARLO_SEED,
   POST_SCHEDULE_REAL_ESCALATION_RATES,
+  PUAKO_COASTAL_LAND_RME_ADDER_PER_HOME,
+  PUAKO_COASTAL_NON_PIPE_COST_MULT,
+  PUAKO_COASTAL_PIPE_COST_MULT,
+  PUAKO_COASTAL_TORTUOSITY_FACTOR,
   REPLACEMENT_SCHEDULES_BY_CASE,
   SENSITIVITY_DISCOUNT_RATES,
   SEVERE_LAND_RME_ADDER_PER_HOME,
+  SEWER_TIEIN_PER_HOME_FEE,
   SEWER_TRUNK_TORTUOSITY_FACTOR,
   SEWER_USAGE_BENCHMARKS_KGAL,
+  STEP_HOOKUP_COST_PER_HOME,
   computeMonthlySewerBillUsd,
   computeSewerUtilityPvPerHome,
   countyFromTmk,
@@ -211,19 +219,128 @@ export interface LifecycleSensitivityAnalysis {
   };
 }
 
+export interface EnablementAndBaselineSeparation {
+  clusteredCesspools: number;
+  clusteredUniqueParcels: number;
+  feasibleStandaloneCesspools: number;
+  noFeasibleStandaloneCesspools: number;
+  noFeasibleStandalonePct: number;
+  clustersWithAnyNoFeasible: number;
+  clustersMajorityNoFeasible: number;
+  pureFeasibleClustersCount: number;
+  /** Dollar share of the full-portfolio midpoint standalone baseline coming from hypothetical ATU proxies on infeasible lots. */
+  hypotheticalInfeasibleAtuCapitalUsd: number;
+  /** Apples-to-apples comparison on feasible/conditional standalone lots using proportional cluster cost share (feasibleCount / parcelCount). */
+  proportionalFeasibleOnly: {
+    cesspoolCount: number;
+    feasibleStandaloneMidUsd: number;
+    allocatedBaseClusterUsd: number;
+    allocatedBaseSavingsUsd: number;
+    allocatedBaseSavingsPct: number;
+    allocatedCentralClusterUsd: number;
+    allocatedCentralSavingsUsd: number;
+    allocatedCentralSavingsPct: number;
+  };
+  /** Strict subset of clusters containing ZERO no_feasible_standalone records (100% feasible/conditional standalone baseline). */
+  pureFeasibleClustersOnly: {
+    clusterCount: number;
+    cesspoolCount: number;
+    standaloneMidUsd: number;
+    baseClusterUsd: number;
+    baseSavingsUsd: number;
+    baseSavingsPct: number;
+    centralClusterUsd: number;
+    centralSavingsUsd: number;
+    centralSavingsPct: number;
+    robustnessCounts: Record<ClusterRobustnessTier, number>;
+  };
+  /** Gross cluster nitrogen diversion vs. incremental reduction over standalone IWS baselines (with and without hypothetical standalone ATUs). */
+  nitrogenComparison: {
+    rawClusteredNitrogenKgYr: number;
+    grossClusterDivertedKgYr: number;
+    standaloneBaselineDivertedKgYr: number;
+    /** Incremental N reduction assuming no_feasible_standalone lots still achieve 68% removal via hypothetical ATUs. */
+    incrementalNitrogenReductionKgYr: number;
+    /** Incremental N reduction without hypothetical standalone alternatives (treating no_feasible_standalone lots as 0% standalone removal). */
+    incrementalWithoutHypotheticalStandaloneKgYr: number;
+    /** Gross N diverted on ONLY the feasible/conditional standalone subset (excluding no_feasible_standalone lots). */
+    feasibleOnlySubsetGrossDivertedKgYr: number;
+    /** Incremental N reduction on ONLY the feasible/conditional standalone subset. */
+    feasibleOnlySubsetIncrementalKgYr: number;
+  };
+}
+
+export interface EconomicDenominatorAudit {
+  /** Total physical HCPT cesspool records inside default clusters (currently modeled 1:1 as connections). */
+  clusteredCesspoolSystems: number;
+  /** Statewide distinct 9-digit TMKs inside default clusters. */
+  clusteredUniqueParcels: number;
+  /** Per-cluster sum of unique TMKs (slightly exceeds statewide unique TMKs where a multi-cesspool TMK spans adjacent sub-clusters). */
+  perClusterUniqueParcelSum: number;
+  /** Extra cesspool records beyond 1 per unique TMK inside clusters. */
+  extraSystemsOverUniqueParcels: number;
+  extraSystemsSharePct: number;
+  clustersContainingMultiCesspoolParcels: number;
+  /** Residential-scale multi-cesspool parcels (2–5 cesspools/TMK, e.g., main dwelling + ʻohana). */
+  smallMulti2to5Parcels: { tmkCount: number; extraSystems: number };
+  /** Large CPR/condominium/resort master TMKs (6+ cesspools sharing a single 9-digit TMK). */
+  largeMasterTmk6PlusParcels: {
+    tmkCount: number;
+    totalSystems: number;
+    extraSystems: number;
+    standaloneMidUsd: number;
+    clusterCostShareUsd: number;
+  };
+  /** Exact cost-component impact of the 6,054 extra cesspool records beyond 1 per unique TMK (holding pipe, trunk, fixed plant, and SMA constant). */
+  ifConsolidatedToOnePerParcelDelta: {
+    extraSystemsStandaloneMidUsd: number;
+    extraSystemsHookupsWithEngUsd: number;
+    extraSystemsTreatmentPerHomeWithEngUsd: number;
+    extraSystemsClusterVariableCapWithEngUsd: number;
+    extraSystemsClusterCostShareUsd: number;
+    extraSystemsImpliedBaseSavingsUsd: number;
+    extraSystemsStandaloneOmReplPv3Usd: number;
+    extraSystemsClusterOmReplPv3Usd: number;
+  };
+  /** Full Unique-TMK Consolidation Sensitivity Case: holds fixed pipe/trunk/plant/SMA constant while billing 1 standalone system, 1 hookup, 1 per-home treatment fee, and 1 recurring O&M stream per unique TMK. */
+  uniqueTmkConsolidationSensitivity: {
+    uniqueConnections: number;
+    standaloneMidUsd: number;
+    baseClusterCapUsd: number;
+    baseCapitalSavingsUsd: number;
+    baseCapitalSavingsPct: number;
+    centralClusterCapUsd: number;
+    centralCapitalSavingsUsd: number;
+    centralCapitalSavingsPct: number;
+    baseNpc3PctSavingsUsd: number;
+    centralNpc3PctSavingsUsd: number;
+    positiveSavingsBaseClusterCount: number;
+    robustnessCounts: Record<ClusterRobustnessTier, number>;
+  };
+  methodologyNote: string;
+}
+
 export interface StatewideSensitivitySummary {
   clusteredParcels: number;
+  clusteredUniqueParcels: number;
   clusterCount: number;
   horizonYears: number;
   defaultRealDiscountRate: number;
   standaloneBaselineSplit: {
     conventionalSeptic: number;
     conventionalSepticPct: number;
+    /** Total ATU records including both feasible/conditional ATUs and hypothetical infeasible-ATU proxies. */
     atu: number;
     atuPct: number;
+    atuFeasibleOrConditional: number;
+    atuFeasibleOrConditionalPct: number;
+    noFeasibleStandalone: number;
+    noFeasibleStandalonePct: number;
     directSewer: number;
     directSewerPct: number;
   };
+  enablementBreakdown: EnablementAndBaselineSeparation;
+  denominatorAudit: EconomicDenominatorAudit;
   robustnessCounts: Record<ClusterRobustnessTier, number>;
   scenarios: SensitivityScenarioResult[];
   monteCarlo: MonteCarloSummary;
@@ -237,6 +354,21 @@ export const SEWER_RATE_PATH_LABELS: Record<SewerRatePathId, string> = {
 };
 
 export const DEFAULT_SENSITIVITY_SCENARIOS: SensitivityScenarioSpec[] = [
+  {
+    id: 'puako_coastal_stress',
+    label: 'Puakō-Derived Coastal Basalt Stress',
+    scenarioKind: 'corner',
+    standaloneMode: 'mid',
+    standaloneInflationMult: 1.0,
+    tortuosityFactor: PUAKO_COASTAL_TORTUOSITY_FACTOR,
+    trunkTortuosityFactor: PUAKO_COASTAL_TORTUOSITY_FACTOR,
+    pipeUnitCostMult: PUAKO_COASTAL_PIPE_COST_MULT,
+    nonPipeCostMult: PUAKO_COASTAL_NON_PIPE_COST_MULT,
+    clusterInflationMult: 1.0,
+    governanceLandAdderPerHome: PUAKO_COASTAL_LAND_RME_ADDER_PER_HOME,
+    notes:
+      'External-PER sensitivity stress (NOT a global recalibration): tests locally elevated coastal volcanic/basalt construction costs calibrated to AQUA Engineering 2015 Puakō PER ($7.10M collection + $1.92M plant excl. land on 159 developed lots -> ~$80.5k/lot in 2026$): 1.35× routing, 2.50× pipe/trenching, 2.00× pump/electrical/plant, $0 land/leasing adder (matching AQUA exclusion) vs. midpoint standalone.',
+  },
   {
     id: 'severe_stress',
     label: 'Severe Routing + Land/RME Stress',
@@ -744,7 +876,70 @@ export function computeClusterSensitivity(
   let clusterCount = 0;
   let convCount = 0;
   let atuCount = 0;
+  let atuFeasCount = 0;
+  let noFeasCount = 0;
   let sewerCount = 0;
+  const clusteredUniqueTmkSet = new Set<string>();
+  let clustersWithAnyNoFeasible = 0;
+  let clustersMajorityNoFeasible = 0;
+  let hypotheticalInfeasibleAtuCapitalUsd = 0;
+  let propFeasStandaloneMid = 0;
+  let propFeasBaseCluster = 0;
+  let propFeasCentralCluster = 0;
+  let propFeasCount = 0;
+  let pureFeasClusterCount = 0;
+  let pureFeasCesspoolCount = 0;
+  let pureFeasStandaloneMid = 0;
+  let pureFeasBaseCluster = 0;
+  let pureFeasCentralCluster = 0;
+  const pureFeasRobustness: Record<ClusterRobustnessTier, number> = {
+    saves_severe_stress: 0,
+    saves_moderate_stress: 0,
+    saves_base_only: 0,
+    does_not_save_base: 0,
+  };
+  let rawClusteredNitrogenKgYr = 0;
+  let grossClusterDivertedKgYr = 0;
+  let standaloneBaselineDivertedKgYr = 0;
+  let standDivFeasibleOnlyKgYr = 0;
+  let feasibleOnlyGrossDivertedKgYr = 0;
+
+  // Item 4: Economic denominator audit accumulators (systems vs. unique TMK parcels vs. connections)
+  let perClusterUniqueParcelSum = 0;
+  let clustersContainingMultiCesspoolParcels = 0;
+  let extraSystemsOverUniqueParcels = 0;
+  let smallMulti2to5Tmks = 0;
+  let smallMulti2to5Extra = 0;
+  let largeMaster6PlusTmks = 0;
+  let largeMaster6PlusTotal = 0;
+  let largeMaster6PlusExtra = 0;
+  let largeMaster6PlusStandMid = 0;
+  let largeMaster6PlusClusterShare = 0;
+  let extraSystemsStandMid = 0;
+  let extraSystemsClusterShare = 0;
+  let extraSystemsHookupsWithEng = 0;
+  let extraSystemsTreatmentPerHomeWithEng = 0;
+  let extraSystemsStandOmReplPv3 = 0;
+  let extraSystemsClustOmReplPv3 = 0;
+  let uniqTmkStandMidTotal = 0;
+  let uniqTmkBaseClusterTotal = 0;
+  let uniqTmkCentralClusterTotal = 0;
+  let uniqTmkStandNpc3Total = 0;
+  let uniqTmkBaseClustNpc3Total = 0;
+  let uniqTmkCentralClustNpc3Total = 0;
+  let uniqTmkPositiveBaseClusters = 0;
+  const uniqTmkRobustness: Record<ClusterRobustnessTier, number> = {
+    saves_severe_stress: 0,
+    saves_moderate_stress: 0,
+    saves_base_only: 0,
+    does_not_save_base: 0,
+  };
+  const severeSpecRef =
+    specs.find((s) => s.id === 'severe_stress') ??
+    DEFAULT_SENSITIVITY_SCENARIOS.find((s) => s.id === 'severe_stress')!;
+  const moderateSpecRef =
+    specs.find((s) => s.id === 'moderate_stress') ??
+    DEFAULT_SENSITIVITY_SCENARIOS.find((s) => s.id === 'moderate_stress')!;
 
   const robustnessCounts: Record<ClusterRobustnessTier, number> = {
     saves_severe_stress: 0,
@@ -796,6 +991,7 @@ export function computeClusterSensitivity(
     sumStandaloneLifecycleNonCap: 0,
     sumClusterLifecycleNonCap: 0,
   }));
+  const pf3Ref = pvFactors.find((p) => p.rate === DEFAULT_REAL_DISCOUNT_RATE) ?? pvFactors[1];
 
   const accum = specs.map((spec) => ({
     spec,
@@ -837,22 +1033,50 @@ export function computeClusterSensitivity(
       let clAtuCount = 0;
       let clConvCount = 0;
       let clDirectSewerCount = 0;
+      let clNoFeasCount = 0;
+      let clFeasMid = 0;
+      let clHypAtuMid = 0;
+      let clRawNitrogen = 0;
+      let clStandDivertedN = 0;
+      let clFeasGrossDivN = 0;
+      let clFeasStandDivN = 0;
       let firstTmk = '';
+      const clTmkGroups = new Map<string, Array<{ feas: ParcelFeasibility }>>();
 
       for (const pid of cl.parcelIds) {
         const cp = cpById.get(pid);
         const feas = feasibilityById.get(pid);
         if (!cp || !feas) continue;
         if (!firstTmk) firstTmk = cp.tmk;
+        const tmkKey = cp.tmk || cp.id;
+        if (cp.tmk) clusteredUniqueTmkSet.add(cp.tmk);
+        if (!clTmkGroups.has(tmkKey)) clTmkGroups.set(tmkKey, []);
+        clTmkGroups.get(tmkKey)!.push({ feas });
         clusteredParcels++;
 
         const rec = feas.recommendedIndividual;
+        const annualN = feas.annualNitrogenKg;
+        const clRemRate = cl.strategy === 'sewer_extension' ? 0.9 : 0.82;
+        clRawNitrogen += annualN;
+        clStandDivertedN += annualN * (rec.nitrogenRemovalPct / 100);
+
+        if (feas.noFeasibleStandalone) {
+          noFeasCount++;
+          clNoFeasCount++;
+          clHypAtuMid += rec.costMid;
+        } else {
+          clFeasMid += rec.costMid;
+          clFeasGrossDivN += annualN * clRemRate;
+          clFeasStandDivN += annualN * (rec.nitrogenRemovalPct / 100);
+        }
+
         if (rec.type === 'conventional_septic') {
           convCount++;
           clConvCount++;
           clNonSewerAnnualOm += rec.annualOmCost;
         } else if (rec.type === 'atu') {
           atuCount++;
+          if (!feas.noFeasibleStandalone) atuFeasCount++;
           clAtuCount++;
           clNonSewerAnnualOm += rec.annualOmCost;
         } else if (rec.type === 'sewer_extension') {
@@ -876,6 +1100,134 @@ export function computeClusterSensitivity(
         cl.parcelCount,
         centralSpec
       );
+
+      // Enablement vs. feasible-only savings & nitrogen accounting
+      rawClusteredNitrogenKgYr += clRawNitrogen;
+      grossClusterDivertedKgYr += clRawNitrogen * (cl.strategy === 'sewer_extension' ? 0.9 : 0.82);
+      standaloneBaselineDivertedKgYr += clStandDivertedN;
+      feasibleOnlyGrossDivertedKgYr += clFeasGrossDivN;
+      standDivFeasibleOnlyKgYr += clFeasStandDivN;
+
+      // Denominator audit: distinguish physical cesspool systems from unique TMK parcels
+      perClusterUniqueParcelSum += clTmkGroups.size;
+      const clUniqueCount = clTmkGroups.size;
+      const clExtra = cl.parcelCount - clUniqueCount;
+      if (clExtra > 0) {
+        clustersContainingMultiCesspoolParcels++;
+        extraSystemsOverUniqueParcels += clExtra;
+      }
+      const perConnBaseCluster = cl.parcelCount > 0 ? baseClusterCap / cl.parcelCount : 0;
+      const perHomeHookupRaw =
+        cl.collectionTech === 'low_pressure_step'
+          ? STEP_HOOKUP_COST_PER_HOME
+          : GRAVITY_HOOKUP_COST_PER_HOME;
+      const perHomeTreatRaw =
+        cl.strategy === 'sewer_extension'
+          ? SEWER_TIEIN_PER_HOME_FEE
+          : DECENTRALIZED_PLANT_PER_HOME_COST;
+      const engMult = cl.costBreakdown.engineeringMultiplier;
+      const clExtraHookupsEng = clExtra * perHomeHookupRaw * engMult;
+      const clExtraTreatEng = clExtra * perHomeTreatRaw * engMult;
+      extraSystemsHookupsWithEng += clExtraHookupsEng;
+      extraSystemsTreatmentPerHomeWithEng += clExtraTreatEng;
+
+      const clustNonCapPerConn3 =
+        (cl.strategy === 'sewer_extension'
+          ? pf3Ref.sewerPvByCounty[county]
+          : ANNUAL_OM_CLUSTER_PER_HOME * pf3Ref.pv) +
+        getClusterReplacementPvPerHome(cl.strategy, cl.collectionTech, pf3Ref.rate, 'mid');
+      extraSystemsClustOmReplPv3 += clExtra * clustNonCapPerConn3;
+
+      let clUniqStandLow = 0;
+      let clUniqStandMid = 0;
+      let clUniqStandNonCap3 = 0;
+      for (const [, grp] of clTmkGroups.entries()) {
+        // Representative record for 1-per-TMK consolidation: first record in group
+        const rep = grp[0].feas.recommendedIndividual;
+        clUniqStandLow += rep.costLow;
+        clUniqStandMid += rep.costMid;
+        const repNonCap3 =
+          rep.type === 'sewer_extension'
+            ? pf3Ref.sewerPvByCounty[county]
+            : rep.annualOmCost * pf3Ref.pv +
+              getStandaloneReplacementPv(rep.type, pf3Ref.rate, 'mid');
+        clUniqStandNonCap3 += repNonCap3;
+
+        if (grp.length > 1) {
+          const extraInGrp = grp.length - 1;
+          for (let i = 1; i < grp.length; i++) {
+            const r = grp[i].feas.recommendedIndividual;
+            extraSystemsStandMid += r.costMid;
+            const rNonCap3 =
+              r.type === 'sewer_extension'
+                ? pf3Ref.sewerPvByCounty[county]
+                : r.annualOmCost * pf3Ref.pv +
+                  getStandaloneReplacementPv(r.type, pf3Ref.rate, 'mid');
+            extraSystemsStandOmReplPv3 += rNonCap3;
+          }
+          extraSystemsClusterShare += extraInGrp * perConnBaseCluster;
+          if (grp.length <= 5) {
+            smallMulti2to5Tmks++;
+            smallMulti2to5Extra += extraInGrp;
+          } else {
+            largeMaster6PlusTmks++;
+            largeMaster6PlusTotal += grp.length;
+            largeMaster6PlusExtra += extraInGrp;
+            for (const item of grp) {
+              largeMaster6PlusStandMid += item.feas.recommendedIndividual.costMid;
+            }
+            largeMaster6PlusClusterShare += grp.length * perConnBaseCluster;
+          }
+        }
+      }
+
+      // Unique-TMK consolidation breakdown: hold collection pipe, trunk, fixed plant/tie-in, SMA constant;
+      // scale ONLY per-home hookups and per-home treatment/tie-in fees down by clExtra.
+      const uniqBreakdown: ClusterCostBreakdown = {
+        ...cl.costBreakdown,
+        hookupsCost: Math.max(0, cl.costBreakdown.hookupsCost - clExtra * perHomeHookupRaw),
+        treatmentOrTieInFixedCost: Math.max(
+          0,
+          cl.costBreakdown.treatmentOrTieInFixedCost - clExtra * perHomeTreatRaw
+        ),
+      };
+      const uniqBaseCap = computeScenarioClusterCapital(uniqBreakdown, clUniqueCount, baseSpec);
+      const uniqCentralCap = computeScenarioClusterCapital(uniqBreakdown, clUniqueCount, centralSpec);
+      const uniqModCap = computeScenarioClusterCapital(uniqBreakdown, clUniqueCount, moderateSpecRef);
+      const uniqSevCap = computeScenarioClusterCapital(uniqBreakdown, clUniqueCount, severeSpecRef);
+      const uniqClustNonCap3 = clUniqueCount * clustNonCapPerConn3;
+
+      uniqTmkStandMidTotal += clUniqStandMid;
+      uniqTmkBaseClusterTotal += uniqBaseCap;
+      uniqTmkCentralClusterTotal += uniqCentralCap;
+      uniqTmkStandNpc3Total += clUniqStandMid + clUniqStandNonCap3;
+      uniqTmkBaseClustNpc3Total += uniqBaseCap + uniqClustNonCap3;
+      uniqTmkCentralClustNpc3Total += uniqCentralCap + uniqClustNonCap3;
+      if (clUniqStandMid > uniqBaseCap) uniqTmkPositiveBaseClusters++;
+      if (clUniqStandLow > uniqSevCap) uniqTmkRobustness.saves_severe_stress++;
+      else if (clUniqStandLow > uniqModCap) uniqTmkRobustness.saves_moderate_stress++;
+      else if (clUniqStandMid > uniqBaseCap) uniqTmkRobustness.saves_base_only++;
+      else uniqTmkRobustness.does_not_save_base++;
+
+      hypotheticalInfeasibleAtuCapitalUsd += clHypAtuMid;
+      const clFeasCount = cl.parcelCount - clNoFeasCount;
+      const feasShare = cl.parcelCount > 0 ? clFeasCount / cl.parcelCount : 0;
+      propFeasCount += clFeasCount;
+      propFeasStandaloneMid += clFeasMid;
+      propFeasBaseCluster += baseClusterCap * feasShare;
+      propFeasCentralCluster += centralClusterCap * feasShare;
+
+      if (clNoFeasCount > 0) {
+        clustersWithAnyNoFeasible++;
+        if (clNoFeasCount > cl.parcelCount / 2) clustersMajorityNoFeasible++;
+      } else {
+        pureFeasClusterCount++;
+        pureFeasCesspoolCount += cl.parcelCount;
+        pureFeasStandaloneMid += clMid;
+        pureFeasBaseCluster += baseClusterCap;
+        pureFeasCentralCluster += centralClusterCap;
+        pureFeasRobustness[cl.robustnessTier]++;
+      }
 
       clusterMetricsList.push({
         county,
@@ -1334,8 +1686,13 @@ export function computeClusterSensitivity(
   };
 
   const denom = Math.max(1, clusteredParcels);
+  const propBaseSav = propFeasStandaloneMid - propFeasBaseCluster;
+  const propCentralSav = propFeasStandaloneMid - propFeasCentralCluster;
+  const pureBaseSav = pureFeasStandaloneMid - pureFeasBaseCluster;
+  const pureCentralSav = pureFeasStandaloneMid - pureFeasCentralCluster;
   return {
     clusteredParcels,
+    clusteredUniqueParcels: clusteredUniqueTmkSet.size || clusteredParcels,
     clusterCount,
     horizonYears: LIFECYCLE_HORIZON_YEARS,
     defaultRealDiscountRate: DEFAULT_REAL_DISCOUNT_RATE,
@@ -1344,8 +1701,123 @@ export function computeClusterSensitivity(
       conventionalSepticPct: Math.round((convCount / denom) * 1000) / 10,
       atu: atuCount,
       atuPct: Math.round((atuCount / denom) * 1000) / 10,
+      atuFeasibleOrConditional: atuFeasCount,
+      atuFeasibleOrConditionalPct: Math.round((atuFeasCount / denom) * 1000) / 10,
+      noFeasibleStandalone: noFeasCount,
+      noFeasibleStandalonePct: Math.round((noFeasCount / denom) * 1000) / 10,
       directSewer: sewerCount,
       directSewerPct: Math.round((sewerCount / denom) * 1000) / 10,
+    },
+    enablementBreakdown: {
+      clusteredCesspools: clusteredParcels,
+      clusteredUniqueParcels: clusteredUniqueTmkSet.size || clusteredParcels,
+      feasibleStandaloneCesspools: propFeasCount,
+      noFeasibleStandaloneCesspools: noFeasCount,
+      noFeasibleStandalonePct: Math.round((noFeasCount / denom) * 1000) / 10,
+      clustersWithAnyNoFeasible,
+      clustersMajorityNoFeasible,
+      pureFeasibleClustersCount: pureFeasClusterCount,
+      hypotheticalInfeasibleAtuCapitalUsd: Math.round(hypotheticalInfeasibleAtuCapitalUsd),
+      proportionalFeasibleOnly: {
+        cesspoolCount: propFeasCount,
+        feasibleStandaloneMidUsd: Math.round(propFeasStandaloneMid),
+        allocatedBaseClusterUsd: Math.round(propFeasBaseCluster),
+        allocatedBaseSavingsUsd: Math.round(propBaseSav),
+        allocatedBaseSavingsPct:
+          propFeasStandaloneMid > 0 ? Math.round((propBaseSav / propFeasStandaloneMid) * 100) : 0,
+        allocatedCentralClusterUsd: Math.round(propFeasCentralCluster),
+        allocatedCentralSavingsUsd: Math.round(propCentralSav),
+        allocatedCentralSavingsPct:
+          propFeasStandaloneMid > 0
+            ? Math.round((propCentralSav / propFeasStandaloneMid) * 100)
+            : 0,
+      },
+      pureFeasibleClustersOnly: {
+        clusterCount: pureFeasClusterCount,
+        cesspoolCount: pureFeasCesspoolCount,
+        standaloneMidUsd: Math.round(pureFeasStandaloneMid),
+        baseClusterUsd: Math.round(pureFeasBaseCluster),
+        baseSavingsUsd: Math.round(pureBaseSav),
+        baseSavingsPct:
+          pureFeasStandaloneMid > 0 ? Math.round((pureBaseSav / pureFeasStandaloneMid) * 100) : 0,
+        centralClusterUsd: Math.round(pureFeasCentralCluster),
+        centralSavingsUsd: Math.round(pureCentralSav),
+        centralSavingsPct:
+          pureFeasStandaloneMid > 0
+            ? Math.round((pureCentralSav / pureFeasStandaloneMid) * 100)
+            : 0,
+        robustnessCounts: pureFeasRobustness,
+      },
+      nitrogenComparison: {
+        rawClusteredNitrogenKgYr: Math.round(rawClusteredNitrogenKgYr),
+        grossClusterDivertedKgYr: Math.round(grossClusterDivertedKgYr),
+        standaloneBaselineDivertedKgYr: Math.round(standaloneBaselineDivertedKgYr),
+        incrementalNitrogenReductionKgYr: Math.round(
+          grossClusterDivertedKgYr - standaloneBaselineDivertedKgYr
+        ),
+        incrementalWithoutHypotheticalStandaloneKgYr: Math.round(
+          grossClusterDivertedKgYr - standDivFeasibleOnlyKgYr
+        ),
+        feasibleOnlySubsetGrossDivertedKgYr: Math.round(feasibleOnlyGrossDivertedKgYr),
+        feasibleOnlySubsetIncrementalKgYr: Math.round(
+          feasibleOnlyGrossDivertedKgYr - standDivFeasibleOnlyKgYr
+        ),
+      },
+    },
+    denominatorAudit: {
+      clusteredCesspoolSystems: clusteredParcels,
+      clusteredUniqueParcels: clusteredUniqueTmkSet.size || clusteredParcels,
+      perClusterUniqueParcelSum,
+      extraSystemsOverUniqueParcels,
+      extraSystemsSharePct: Math.round((extraSystemsOverUniqueParcels / denom) * 1000) / 10,
+      clustersContainingMultiCesspoolParcels,
+      smallMulti2to5Parcels: {
+        tmkCount: smallMulti2to5Tmks,
+        extraSystems: smallMulti2to5Extra,
+      },
+      largeMasterTmk6PlusParcels: {
+        tmkCount: largeMaster6PlusTmks,
+        totalSystems: largeMaster6PlusTotal,
+        extraSystems: largeMaster6PlusExtra,
+        standaloneMidUsd: Math.round(largeMaster6PlusStandMid),
+        clusterCostShareUsd: Math.round(largeMaster6PlusClusterShare),
+      },
+      ifConsolidatedToOnePerParcelDelta: {
+        extraSystemsStandaloneMidUsd: Math.round(extraSystemsStandMid),
+        extraSystemsHookupsWithEngUsd: Math.round(extraSystemsHookupsWithEng),
+        extraSystemsTreatmentPerHomeWithEngUsd: Math.round(extraSystemsTreatmentPerHomeWithEng),
+        extraSystemsClusterVariableCapWithEngUsd: Math.round(
+          extraSystemsHookupsWithEng + extraSystemsTreatmentPerHomeWithEng
+        ),
+        extraSystemsClusterCostShareUsd: Math.round(extraSystemsClusterShare),
+        extraSystemsImpliedBaseSavingsUsd: Math.round(extraSystemsStandMid - extraSystemsClusterShare),
+        extraSystemsStandaloneOmReplPv3Usd: Math.round(extraSystemsStandOmReplPv3),
+        extraSystemsClusterOmReplPv3Usd: Math.round(extraSystemsClustOmReplPv3),
+      },
+      uniqueTmkConsolidationSensitivity: {
+        uniqueConnections: perClusterUniqueParcelSum,
+        standaloneMidUsd: Math.round(uniqTmkStandMidTotal),
+        baseClusterCapUsd: Math.round(uniqTmkBaseClusterTotal),
+        baseCapitalSavingsUsd: Math.round(uniqTmkStandMidTotal - uniqTmkBaseClusterTotal),
+        baseCapitalSavingsPct:
+          uniqTmkStandMidTotal > 0
+            ? Math.round(((uniqTmkStandMidTotal - uniqTmkBaseClusterTotal) / uniqTmkStandMidTotal) * 100)
+            : 0,
+        centralClusterCapUsd: Math.round(uniqTmkCentralClusterTotal),
+        centralCapitalSavingsUsd: Math.round(uniqTmkStandMidTotal - uniqTmkCentralClusterTotal),
+        centralCapitalSavingsPct:
+          uniqTmkStandMidTotal > 0
+            ? Math.round(
+                ((uniqTmkStandMidTotal - uniqTmkCentralClusterTotal) / uniqTmkStandMidTotal) * 100
+              )
+            : 0,
+        baseNpc3PctSavingsUsd: Math.round(uniqTmkStandNpc3Total - uniqTmkBaseClustNpc3Total),
+        centralNpc3PctSavingsUsd: Math.round(uniqTmkStandNpc3Total - uniqTmkCentralClustNpc3Total),
+        positiveSavingsBaseClusterCount: uniqTmkPositiveBaseClusters,
+        robustnessCounts: uniqTmkRobustness,
+      },
+      methodologyNote:
+        'Economic unit reconciliation: all primary cost calculations (standalone systems, per-home hookups, per-home plant/tie-in allocations, and recurring O&M/replacements) operate 1:1 per physical HCPT cesspool system (34,356 clustered systems across 28,226 statewide unique TMKs; 28,302 per-cluster TMKs; 6,054 extra systems = 17.6%). Fixed pipe, trunk, base plant/tie-in, and SMA allowances do not duplicate. The uniqueTmkConsolidationSensitivity case holds fixed infrastructure constant while consolidating variable per-home costs and standalone baselines to 1 connection per unique TMK.',
     },
     robustnessCounts,
     scenarios: accum.map((row) => {

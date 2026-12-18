@@ -57,8 +57,15 @@ async function main() {
   }> = [];
 
   let totalCesspools = 0;
+  let totalUniqueParcels = 0;
+  let totalMultiCesspoolParcels = 0;
+  let totalNoFeasibleStandaloneAll = 0;
+  let maxClusterMstEdgeM = 0;
+  let clustersExceedingMaxSpacing = 0;
   let effMatched = 0;
+  let effUnmatched = 0;
   let nitrogenMatched = 0;
+  let nitrogenZeroDespiteEffMatch = 0;
   let totalP1 = 0;
   let totalP2 = 0;
   let totalP3 = 0;
@@ -86,22 +93,37 @@ async function main() {
     const feasMap = new Map<string, ParcelFeasibility>();
     let regEff = 0;
     let regN = 0;
+    const regUniqueTmks = new Set<string>();
+    const regMultiTmks = new Set<string>();
     for (const cp of raw.cesspools) {
       totalCesspools++;
-      if (cp.effluentSource === 'DOH OSDS') {
+      if (cp.tmk) {
+        regUniqueTmks.add(cp.tmk);
+        if ((cp.parcelCesspoolCount ?? 1) > 1) regMultiTmks.add(cp.tmk);
+      }
+      const hasEff = cp.effluentSource === 'DOH OSDS';
+      if (hasEff) {
         effMatched++;
         regEff++;
+      } else {
+        effUnmatched++;
       }
       const hasN =
         cp.nitrogenSource != null
           ? cp.nitrogenSource === 'DOH OSDS'
-          : cp.effluentSource === 'DOH OSDS' && cp.nitrogenKgDay !== 0.14;
+          : hasEff && cp.nitrogenKgDay !== 0.14;
       if (hasN) {
         nitrogenMatched++;
         regN++;
+      } else if (hasEff) {
+        nitrogenZeroDespiteEffMatch++;
       }
-      feasMap.set(cp.id, evaluateParcelFeasibility(cp));
+      const feas = evaluateParcelFeasibility(cp);
+      if (feas.noFeasibleStandalone) totalNoFeasibleStandaloneAll++;
+      feasMap.set(cp.id, feas);
     }
+    totalUniqueParcels += raw.meta.uniqueParcelCount ?? regUniqueTmks.size;
+    totalMultiCesspoolParcels += raw.meta.multiCesspoolParcelCount ?? regMultiTmks.size;
 
     const opt = runClusterOptimization(raw.cesspools, feasMap, DEFAULT_CLUSTER_CONFIG);
     inputs.push({ cesspools: raw.cesspools, feasibilityById: feasMap, clusters: opt.clusters });
@@ -141,6 +163,10 @@ async function main() {
       totalNDiv += cl.annualNitrogenKgDiverted;
       rNDiv += cl.annualNitrogenKgDiverted;
       totalPipeM += cl.mstPipeLengthM;
+      if (cl.maxMstEdgeM > maxClusterMstEdgeM) maxClusterMstEdgeM = cl.maxMstEdgeM;
+      if (cl.maxMstEdgeM > DEFAULT_CLUSTER_CONFIG.maxSpacingMeters + 0.05) {
+        clustersExceedingMaxSpacing++;
+      }
       if (cl.robustnessTier === 'saves_severe_stress') rSevere++;
       if (cl.robustnessTier === 'saves_moderate_stress') rMod++;
     }
@@ -180,14 +206,23 @@ async function main() {
     generatedAt: new Date().toISOString(),
     statewide: {
       totalCesspools,
+      uniqueParcelCount: totalUniqueParcels,
+      multiCesspoolParcelCount: totalMultiCesspoolParcels,
+      noFeasibleStandaloneAll: totalNoFeasibleStandaloneAll,
+      maxClusterMstEdgeM,
+      clustersExceedingMaxSpacing,
       p1: totalP1,
       p2: totalP2,
       p3: totalP3,
       p12Total: totalP1 + totalP2,
       effluentMatched: effMatched,
+      effluentUnmatched: effUnmatched,
       effluentMatchPct: Math.round((effMatched / totalCesspools) * 1000) / 10,
       nitrogenMatched,
+      nitrogenZeroDespiteEffluentMatch: nitrogenZeroDespiteEffMatch,
       nitrogenMatchPct: Math.round((nitrogenMatched / totalCesspools) * 1000) / 10,
+      stateCcwgFourIslandReferenceMgd: 49.03,
+      stateCcwgTable1TotalWithMolokaiMgd: 49.87,
       uicAboveCount: totalUic,
       sfhaCount: totalSfha,
       sewerWithin150m: totalSewer150,
@@ -213,16 +248,48 @@ async function main() {
 
   console.log('\n=== MakaiMap Statewide Sensitivity, Lifecycle NPC & Robustness Report ===');
   console.log(
-    `OSDS Effluent Matched : ${effMatched.toLocaleString()} / ${totalCesspools.toLocaleString()} (${report.statewide.effluentMatchPct}%)`
+    `Cesspools vs Parcels  : ${totalCesspools.toLocaleString()} cesspools across ${totalUniqueParcels.toLocaleString()} unique TMKs (${totalMultiCesspoolParcels.toLocaleString()} multi-cesspool TMKs)`
   );
   console.log(
-    `OSDS Nitrogen Matched : ${nitrogenMatched.toLocaleString()} / ${totalCesspools.toLocaleString()} (${report.statewide.nitrogenMatchPct}%)`
+    `OSDS Effluent Matched : ${effMatched.toLocaleString()} / ${totalCesspools.toLocaleString()} (${report.statewide.effluentMatchPct}%, ${effUnmatched.toLocaleString()} unmatched) | Conserved Total: ${(totalEffluentGpd / 1e6).toFixed(2)} MGD (vs. State CCWG 4-island ref 49.03 MGD; Table 1 incl. Molokaʻi/excl. Lānaʻi = 49.87 MGD)`
   );
   console.log(
-    `Standalone Split (${sensitivity.clusteredParcels.toLocaleString()} parcels in ${sensitivity.clusterCount} clusters): ` +
-      `ATU ${sensitivity.standaloneBaselineSplit.atuPct}% (${sensitivity.standaloneBaselineSplit.atu.toLocaleString()}), ` +
+    `OSDS Nitrogen Matched : ${nitrogenMatched.toLocaleString()} / ${totalCesspools.toLocaleString()} (${report.statewide.nitrogenMatchPct}%; ${effUnmatched.toLocaleString()} missing effluent+N, ${nitrogenZeroDespiteEffMatch.toLocaleString()} matched effluent w/ zero N flux) | Conserved Total: ${(totalNitrogenKgYr / 1e6).toFixed(3)}M kg/yr`
+  );
+  console.log(
+    `Cluster Connectivity  : Max MST edge across all ${sensitivity.clusterCount} clusters = ${maxClusterMstEdgeM} m (${clustersExceedingMaxSpacing} exceeding ${DEFAULT_CLUSTER_CONFIG.maxSpacingMeters} m)`
+  );
+  const da = sensitivity.denominatorAudit;
+  const uc = da.uniqueTmkConsolidationSensitivity;
+  console.log(
+    `Denominator Audit     : ${da.clusteredCesspoolSystems.toLocaleString()} cesspool systems on ${da.clusteredUniqueParcels.toLocaleString()} unique TMKs (${da.extraSystemsOverUniqueParcels.toLocaleString()} extra systems = ${da.extraSystemsSharePct}% across ${da.clustersContainingMultiCesspoolParcels} clusters; ${da.smallMulti2to5Parcels.tmkCount.toLocaleString()} 2–5 CP lots + ${da.largeMasterTmk6PlusParcels.tmkCount} 6+ CP master TMKs holding ${da.largeMasterTmk6PlusParcels.totalSystems.toLocaleString()} systems)`
+  );
+  console.log(
+    `  Multi-CP TMK Impact : Extra standalone ${fmtAbsM(da.ifConsolidatedToOnePerParcelDelta.extraSystemsStandaloneMidUsd)} | Extra hookups (w/ eng) ${fmtAbsM(da.ifConsolidatedToOnePerParcelDelta.extraSystemsHookupsWithEngUsd)} | Extra treatment/tie-in (w/ eng) ${fmtAbsM(da.ifConsolidatedToOnePerParcelDelta.extraSystemsTreatmentPerHomeWithEngUsd)} | Extra 30y O&M+Repl PV@3%: Stand ${fmtAbsM(da.ifConsolidatedToOnePerParcelDelta.extraSystemsStandaloneOmReplPv3Usd)} vs Clust ${fmtAbsM(da.ifConsolidatedToOnePerParcelDelta.extraSystemsClusterOmReplPv3Usd)}`
+  );
+  console.log(
+    `  Unique-TMK Case     : (${uc.uniqueConnections.toLocaleString()} unique TMK connections, fixed pipe/plant held constant): Base Cap ${fmtM(uc.baseCapitalSavingsUsd)} (${uc.baseCapitalSavingsPct}%, ${uc.positiveSavingsBaseClusterCount}/${sensitivity.clusterCount}) | Central Cap ${fmtM(uc.centralCapitalSavingsUsd)} (${uc.centralCapitalSavingsPct}%) | Base NPC@3% ${fmtM(uc.baseNpc3PctSavingsUsd)} | Robustness: ${uc.robustnessCounts.saves_severe_stress} severe, ${uc.robustnessCounts.saves_moderate_stress} mod (${uc.robustnessCounts.saves_severe_stress + uc.robustnessCounts.saves_moderate_stress} mod+)`
+  );
+  console.log(
+    `Standalone Split (${sensitivity.clusteredParcels.toLocaleString()} cesspools on ${sensitivity.clusteredUniqueParcels.toLocaleString()} unique TMKs in ${sensitivity.clusterCount} clusters): ` +
+      `ATU feasible/cond ${sensitivity.standaloneBaselineSplit.atuFeasibleOrConditionalPct}% (${sensitivity.standaloneBaselineSplit.atuFeasibleOrConditional.toLocaleString()}), ` +
+      `No Feasible Standalone (enablement) ${sensitivity.standaloneBaselineSplit.noFeasibleStandalonePct}% (${sensitivity.standaloneBaselineSplit.noFeasibleStandalone.toLocaleString()}), ` +
       `Conventional ${sensitivity.standaloneBaselineSplit.conventionalSepticPct}% (${sensitivity.standaloneBaselineSplit.conventionalSeptic.toLocaleString()}), ` +
       `Direct Sewer ${sensitivity.standaloneBaselineSplit.directSewerPct}% (${sensitivity.standaloneBaselineSplit.directSewer.toLocaleString()})`
+  );
+  const eb = sensitivity.enablementBreakdown;
+  console.log(
+    `Enablement Separation : Hypothetical infeasible-ATU proxy = ${fmtAbsM(eb.hypotheticalInfeasibleAtuCapitalUsd)} (${eb.noFeasibleStandaloneCesspools.toLocaleString()} lots across ${eb.clustersWithAnyNoFeasible} clusters, majority in ${eb.clustersMajorityNoFeasible})`
+  );
+  console.log(
+    `  Proportional Feasible-Only (${eb.proportionalFeasibleOnly.cesspoolCount.toLocaleString()} lots): Base Cap ${fmtM(eb.proportionalFeasibleOnly.allocatedBaseSavingsUsd)} (${eb.proportionalFeasibleOnly.allocatedBaseSavingsPct}%) | Central Cap ${fmtM(eb.proportionalFeasibleOnly.allocatedCentralSavingsUsd)} (${eb.proportionalFeasibleOnly.allocatedCentralSavingsPct}%)`
+  );
+  const pf = eb.pureFeasibleClustersOnly;
+  console.log(
+    `  Pure-Feasible Clusters Only (${pf.clusterCount} clusters, ${pf.cesspoolCount.toLocaleString()} lots, 0 infeasible): Base Cap ${fmtM(pf.baseSavingsUsd)} (${pf.baseSavingsPct}%) | Central Cap ${fmtM(pf.centralSavingsUsd)} (${pf.centralSavingsPct}%) | Robustness: ${pf.robustnessCounts.saves_severe_stress} severe, ${pf.robustnessCounts.saves_moderate_stress} moderate (${pf.robustnessCounts.saves_severe_stress + pf.robustnessCounts.saves_moderate_stress} mod+), ${pf.robustnessCounts.saves_base_only} base-only, ${pf.robustnessCounts.does_not_save_base} non-saving`
+  );
+  console.log(
+    `Nitrogen Reduction    : Gross cluster diverted ${(eb.nitrogenComparison.grossClusterDivertedKgYr / 1e3).toFixed(1)} t/yr | Incremental w/ hypothetical ATUs: ${(eb.nitrogenComparison.incrementalNitrogenReductionKgYr / 1e3).toFixed(1)} t/yr | Incremental w/o hypothetical ATUs (infeasible=0%): ${(eb.nitrogenComparison.incrementalWithoutHypotheticalStandaloneKgYr / 1e3).toFixed(1)} t/yr | Feasible-only subset incremental: ${(eb.nitrogenComparison.feasibleOnlySubsetIncrementalKgYr / 1e3).toFixed(1)} t/yr`
   );
 
   console.log('\nPer-Cluster Robustness Tiers:');
@@ -299,8 +366,11 @@ async function main() {
       `  [${s.ratePath.padEnd(22)} | ${s.label.padEnd(54)}] ${String(s.clusterCount).padStart(3)} clust (${String(s.parcelCount).padStart(5)} parcels) | Base Cap ${fmtM(s.baseCapitalSavingsUsd)} -> NPC ${fmtM(s.baseNpcSavingsUsd)} | Δ ${fmtM(s.lifecycleMinusCapitalDeltaUsd)} (Sewer ${fmtM(s.sewerBillsDeltaUsd)}, O&M ${fmtM(s.omServiceDeltaUsd)}, Repl ${fmtM(s.replacementDeltaUsd)})`
     );
   }
+  const kauaiFbSlice = la.sewerExtEvidenceSplitAt3Pct.find(
+    (s) => s.ratePath === 'scheduled_escalation' && s.key === 'sewer_ext_kauai_fallback'
+  );
   console.log(
-    `  Kauaʻi 59 WWTP-fallback clusters reclassified as decentralized (lifecycle-only delta @3%, mid O&M/repl): ${fmtM(la.coreRangeAt3Pct.kauaiFallbackReclassifiedDeltaUsd)}`
+    `  Kauaʻi ${kauaiFbSlice?.clusterCount ?? 0} WWTP-fallback clusters reclassified as decentralized (lifecycle-only delta @3%, mid O&M/repl): ${fmtM(la.coreRangeAt3Pct.kauaiFallbackReclassifiedDeltaUsd)}`
   );
   console.log('\nSplit by County @3% (mid replacement, 6 kgal median, 0% post-schedule real esc):');
   for (const s of la.byCountyAt3Pct) {

@@ -103,6 +103,7 @@ async function main() {
   const gridShards = new Map<string, GridShardEntry[]>();
 
   let totalCesspools = 0;
+  let totalUniqueParcels = 0;
   let totalOsdsMatched = 0;
   let totalOsdsNitrogenMatched = 0;
   let totalP1 = 0;
@@ -164,6 +165,11 @@ async function main() {
       strategy: cl.strategy,
       collectionTech: cl.collectionTech,
       parcelCount: cl.parcelCount,
+      uniqueParcelCount: cl.uniqueParcelCount,
+      noFeasibleStandaloneCount: cl.noFeasibleStandaloneCount,
+      feasibleStandaloneCount: cl.feasibleStandaloneCount,
+      feasibleStandaloneIndividualCost: cl.feasibleStandaloneIndividualCost,
+      hypotheticalInfeasibleAtuCost: cl.hypotheticalInfeasibleAtuCost,
       priority1Count: cl.priority1Count,
       priority2Count: cl.priority2Count,
       priority3Count: cl.priority3Count,
@@ -175,6 +181,7 @@ async function main() {
       centroid: cl.centroid,
       hull: cl.hull,
       mstPipeLengthM: cl.mstPipeLengthM,
+      maxMstEdgeM: cl.maxMstEdgeM,
       avgDistCoastM: cl.avgDistCoastM,
       minNearestSewerMainM: cl.minNearestSewerMainM,
       nearestSewerDiameterIn: cl.nearestSewerDiameterIn,
@@ -299,7 +306,10 @@ async function main() {
           : cp.effluentSource === 'DOH OSDS' && cp.nitrogenKgDay !== 0.14;
       return acc + (hasN ? 1 : 0);
     }, 0);
+    const regUniqueParcels =
+      raw.meta.uniqueParcelCount ?? new Set(raw.cesspools.map((cp) => cp.tmk || cp.id)).size;
     totalCesspools += raw.meta.totalCesspools;
+    totalUniqueParcels += regUniqueParcels;
     totalOsdsMatched += regOsdsMatched;
     totalOsdsNitrogenMatched += regOsdsNitrogenMatched;
     totalP1 += p1;
@@ -343,6 +353,7 @@ async function main() {
       center: region.center,
       hasSewerMains: region.hasSewerMains,
       totalCesspools: raw.meta.totalCesspools,
+      uniqueParcelCount: regUniqueParcels,
       osdsEffluentMatchedCount: regOsdsMatched,
       osdsEffluentMatchPct:
         Math.round((regOsdsMatched / Math.max(1, raw.meta.totalCesspools)) * 1000) / 10,
@@ -393,6 +404,7 @@ async function main() {
         ],
         statewide: {
           totalCesspools,
+          uniqueParcelCount: totalUniqueParcels,
           osdsEffluentMatchedCount: totalOsdsMatched,
           osdsEffluentMatchPct:
             Math.round((totalOsdsMatched / Math.max(1, totalCesspools)) * 1000) / 10,

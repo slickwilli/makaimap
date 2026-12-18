@@ -1,0 +1,317 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-12-18T19:43:58.629Z",
+  "gitBaseStateAtGeneration": {
+    "commit": "cdb0a00331f002662a526787d4793d6899cee664b29b7c70a2c560b3cd040f4d",
+    "shortCommit": "cdb0a00",
+    "branch": "main"
+  },
+  "reproductionCommands": [
+    "npm run fetch-data && npm run enrich-sewers",
+    "npm run reconcile-osds",
+    "npm run build-api-index",
+    "npm run sensitivity -- --json /tmp/makaimap-sensitivity.json",
+    "npm run benchmark:puako -- --json /tmp/puako-benchmark.json",
+    "npm run manifest"
+  ],
+  "authoritativeUpstreamSources": {
+    "hcptAndOsds": {
+      "service": "https://geodata.hawaii.gov/arcgis/rest/services/Infrastructure/MapServer",
+      "layers": "32–34 (HCPT), 22/24–26 (County OSDS), 29 (WWTPs)",
+      "osdsReconciledDate": "2026-12-18"
+    },
+    "parcelsAndOverlays": {
+      "parcelsZoning": "https://geodata.hawaii.gov/arcgis/rest/services/ParcelsZoning/MapServer",
+      "freshWaterUic": "https://geodata.hawaii.gov/arcgis/rest/services/FreshWater/MapServer/17",
+      "hazardsFema": "https://geodata.hawaii.gov/arcgis/rest/services/Hazards/MapServer",
+      "ahupuaa": "https://geodata.hawaii.gov/arcgis/rest/services/HistoricCultural/MapServer/1"
+    },
+    "countySewerMains": [
+      "City & County of Honolulu Utilities FeatureServer/1 & Cadastral_2020/3",
+      "County of Maui GIS WW_Sewer_Gravity_Mains (10,497 segments)",
+      "County of Hawaiʻi DEMWWD Public Wastewater Sewer Mains (3,907 segments)"
+    ],
+    "stateReferenceInventory": {
+      "title": "Hawaiʻi Cesspool Conversion Working Group Final Report (Act 170 SLH 2019, Nov 2022, Table 1 p. 12)",
+      "url": "https://health.hawaii.gov/opppd/files/2022/12/Act-170-SLH-2019-Nov-2022.pdf",
+      "fourIslandReferenceMgd": 49.03,
+      "table1TotalWithMolokaiExclLanaiMgd": 49.87,
+      "retrievedDate": "2026-12-18"
+    },
+    "externalEngineeringBenchmark": {
+      "title": "Puakō, Hawaiʻi Community Feasibility Study and Preliminary Engineering Report (AQUA Engineering for Coral Reef Alliance, 2015)",
+      "execSummaryUrl": "https://coral.org/wp-content/uploads/2015/09/CWFR_Puako_PCACommunity_Executive-Summary_FINAL_09142015.pdf",
+      "fullPerUrl": "https://coral.org/wp-content/uploads/2016/01/Puako_PER_2015.pdf",
+      "retrievedDate": "2026-12-18",
+      "escalationFactors": {
+        "cpiFactor2015To2026": 1.37,
+        "cpiSource": "BLS CPI-U Honolulu-Urban Hawaiʻi (Series CUUSA426SA0, 2015 avg 260.165 -> ~356 in 2026)",
+        "cpiUrl": "https://data.bls.gov/timeseries/CUUSA426SA0",
+        "enrCciFactor2015To2026": 1.42,
+        "enrCciSource": "Engineering News-Record (ENR) 20-City Construction Cost Index (2015 avg 10,035 -> ~14,250 in 2026)",
+        "enrCciUrl": "https://www.enr.com/economics/historical_indices/construction_cost_index_history"
+      }
+    }
+  },
+  "inputDatasets": [
+    {
+      "regionId": "oahu-windward",
+      "county": "Honolulu",
+      "file": "public/data/oahu-windward.json",
+      "fetchedAt": "2026-12-12T20:12:34.684Z",
+      "totalCesspools": 3355,
+      "uniqueParcelCount": 3189,
+      "osdsExactMatchCount": 3350,
+      "totalEffluentGpd": 2075000,
+      "totalNitrogenKgYr": 177825,
+      "bytes": 4840525,
+      "sha256": "9ef9e5e870109aa5d94114ee9334c239becb3c2530dea91c3ffccd3a5628e79a"
+    },
+    {
+      "regionId": "oahu-north-leeward",
+      "county": "Honolulu",
+      "file": "public/data/oahu-north-leeward.json",
+      "fetchedAt": "2026-12-12T20:13:18.224Z",
+      "totalCesspools": 3871,
+      "uniqueParcelCount": 3645,
+      "osdsExactMatchCount": 3871,
+      "totalEffluentGpd": 2398200,
+      "totalNitrogenKgYr": 205916,
+      "bytes": 5569444,
+      "sha256": "641d31bf5b9654a9b0c82bfd1abffe2fc4349aa9a8b466a5cc3726f4d59504a6"
+    },
+    {
+      "regionId": "oahu-honolulu",
+      "county": "Honolulu",
+      "file": "public/data/oahu-honolulu.json",
+      "fetchedAt": "2026-12-12T20:13:35.202Z",
+      "totalCesspools": 909,
+      "uniqueParcelCount": 889,
+      "osdsExactMatchCount": 908,
+      "totalEffluentGpd": 553400,
+      "totalNitrogenKgYr": 47241,
+      "bytes": 1329573,
+      "sha256": "be6f849c0ffe9d6b8e5e874da3d0fa67a287f4080ec9f40ad7c038d0425986dd"
+    },
+    {
+      "regionId": "kauai-east-north",
+      "county": "Kauai",
+      "file": "public/data/kauai-east-north.json",
+      "fetchedAt": "2026-12-12T20:13:39.691Z",
+      "totalCesspools": 7894,
+      "uniqueParcelCount": 5504,
+      "osdsExactMatchCount": 7894,
+      "totalEffluentGpd": 5117400,
+      "totalNitrogenKgYr": 360629,
+      "bytes": 10433417,
+      "sha256": "30eed0cdee1447c5e763556abb7db1edc50678c2245d604d45aa169e26484cfa"
+    },
+    {
+      "regionId": "kauai-south-west",
+      "county": "Kauai",
+      "file": "public/data/kauai-south-west.json",
+      "fetchedAt": "2026-12-12T20:13:43.754Z",
+      "totalCesspools": 6407,
+      "uniqueParcelCount": 5044,
+      "osdsExactMatchCount": 6407,
+      "totalEffluentGpd": 4159400,
+      "totalNitrogenKgYr": 319972,
+      "bytes": 8532092,
+      "sha256": "067ad0ff3ddc405471e5d024e548e8a590213f4021c53aaadf766dd24ea698bf"
+    },
+    {
+      "regionId": "maui-upcountry-east",
+      "county": "Maui",
+      "file": "public/data/maui-upcountry-east.json",
+      "fetchedAt": "2026-12-12T20:13:48.917Z",
+      "totalCesspools": 8882,
+      "uniqueParcelCount": 6422,
+      "osdsExactMatchCount": 8882,
+      "totalEffluentGpd": 5099100,
+      "totalNitrogenKgYr": 421198,
+      "bytes": 12001137,
+      "sha256": "877d565cfd24df88ba2b9470a4ecc8bd712e9d72555a4fe2eda6f830fad4639c"
+    },
+    {
+      "regionId": "maui-west-south",
+      "county": "Maui",
+      "file": "public/data/maui-west-south.json",
+      "fetchedAt": "2026-12-12T20:13:51.263Z",
+      "totalCesspools": 2223,
+      "uniqueParcelCount": 1900,
+      "osdsExactMatchCount": 2223,
+      "totalEffluentGpd": 1583300,
+      "totalNitrogenKgYr": 131417,
+      "bytes": 3006084,
+      "sha256": "8e52083bfbda859392060ebafe85b2367e05341c3ac9fa7cddd06a9b1dc04f79"
+    },
+    {
+      "regionId": "hawaii-puna",
+      "county": "Hawaii",
+      "file": "public/data/hawaii-puna.json",
+      "fetchedAt": "2026-12-12T20:14:01.158Z",
+      "totalCesspools": 14529,
+      "uniqueParcelCount": 13748,
+      "osdsExactMatchCount": 13734,
+      "totalEffluentGpd": 7681800,
+      "totalNitrogenKgYr": 636215,
+      "bytes": 18755525,
+      "sha256": "85b5530446328ec8ca93f176ccbf0f447858f27b92ed124419b7337e51ffc570"
+    },
+    {
+      "regionId": "hawaii-hilo-hamakua",
+      "county": "Hawaii",
+      "file": "public/data/hawaii-hilo-hamakua.json",
+      "fetchedAt": "2026-12-12T20:14:11.353Z",
+      "totalCesspools": 14491,
+      "uniqueParcelCount": 13122,
+      "osdsExactMatchCount": 14135,
+      "totalEffluentGpd": 8843100,
+      "totalNitrogenKgYr": 731770,
+      "bytes": 19451580,
+      "sha256": "3701354865c88774195581088f7fb4cfe72fb6f89ea197f536bfd198770d0787"
+    },
+    {
+      "regionId": "hawaii-kohala-waimea",
+      "county": "Hawaii",
+      "file": "public/data/hawaii-kohala-waimea.json",
+      "fetchedAt": "2026-12-12T20:14:15.506Z",
+      "totalCesspools": 6532,
+      "uniqueParcelCount": 4407,
+      "osdsExactMatchCount": 6411,
+      "totalEffluentGpd": 3044800,
+      "totalNitrogenKgYr": 317416,
+      "bytes": 8523144,
+      "sha256": "d9d4d6a5f8606dc74206acc7d0fdda1a1c6d7b15a61536e41da4410a7a75920e"
+    },
+    {
+      "regionId": "hawaii-kona-kau",
+      "county": "Hawaii",
+      "file": "public/data/hawaii-kona-kau.json",
+      "fetchedAt": "2026-12-12T20:14:25.901Z",
+      "totalCesspools": 13048,
+      "uniqueParcelCount": 11333,
+      "osdsExactMatchCount": 12759,
+      "totalEffluentGpd": 7333900,
+      "totalNitrogenKgYr": 602212,
+      "bytes": 17761860,
+      "sha256": "dc3b9d00ebca4f61e81402e7dd7aa3670e9e349c71f12702af8a8b17f9fa099b"
+    }
+  ],
+  "sourceChecksums": {
+    "src/engines/costConstants.ts": {
+      "bytes": 27532,
+      "sha256": "39ba5d0f90ada6c91319873ab0ba743c3bffb66be291921e4f74e036a39b6b58"
+    },
+    "src/engines/osdsAllocation.ts": {
+      "bytes": 4175,
+      "sha256": "87957e2876dcc26880a19ef050c8ff71aa82e9bbb3a22fe404b3b618b48bc228"
+    },
+    "src/engines/feasibility.ts": {
+      "bytes": 22922,
+      "sha256": "8ae844b4446dab196f3088e0b8ca67d2544b4374e8476c7de1fd2c77ca91f635"
+    },
+    "src/engines/clusterOptimizer.ts": {
+      "bytes": 26136,
+      "sha256": "0bc9da2648d7cbf23fce47e7bc8a40a92d6ea78eb4042e46c9d44037911fb456"
+    },
+    "src/engines/sensitivity.ts": {
+      "bytes": 77481,
+      "sha256": "a30bbc223c23261bcb28222147ebb78645717791063d578f27b74bfc84205ea5"
+    },
+    "scripts/fetch-hawaii-gis.mjs": {
+      "bytes": 42946,
+      "sha256": "e5f9e211a33daa18aedf0cb3bc3f75559761b500423df0eab0928fe7ae5174ee"
+    },
+    "scripts/reconcile-osds.mjs": {
+      "bytes": 9616,
+      "sha256": "8a7b505e6fcfe943fa5fa82dfa08e994b079c70e0210864700dabadd42753e10"
+    },
+    "scripts/compute-sensitivity.ts": {
+      "bytes": 20415,
+      "sha256": "c9e712a203924dea7de89455a21a475259d8ca56e48c6353389d7ce57643167f"
+    },
+    "scripts/benchmark-puako.ts": {
+      "bytes": 43203,
+      "sha256": "2cff1f34c2cfd010e11897f6168178ac30cff1fe53691d745fc4e0f254afa545"
+    },
+    "scripts/build-api-index.ts": {
+      "bytes": 15847,
+      "sha256": "1ce1820c26f14512a0bef55441b555e3db1088a8a4984f647e9b631acfa95e49"
+    }
+  },
+  "resultsSnapshot": {
+    "statewideCesspools": 82141,
+    "statewideUniqueParcels": 69203,
+    "osdsExactEffluentMatchPct": 98.1,
+    "osdsNonzeroNitrogenMatchPct": 96.2,
+    "conservedEffluentMgd": 47.89,
+    "conservedNitrogenKgYr": 3951811,
+    "defaultClusters": 1056,
+    "maxClusterMstEdgeM": 120,
+    "clustersExceeding120m": 0,
+    "pureFeasibleClusters": {
+      "clusterCount": 790,
+      "cesspoolCount": 25549,
+      "baseSavingsUsd": 355548793,
+      "centralSavingsUsd": 221586233,
+      "robustnessCounts": {
+        "saves_severe_stress": 7,
+        "saves_moderate_stress": 276,
+        "saves_base_only": 445,
+        "does_not_save_base": 62
+      }
+    },
+    "enablementNoFeasibleStandaloneCesspools": 5999,
+    "fullPortfolioCapitalSavingsUsd": {
+      "puakoCoastalStress": -689897552,
+      "severeStress": -278259780,
+      "moderateStress": -23350673,
+      "centralRealistic": 362815300,
+      "baseMidpoint": 542184436,
+      "highStandalone": 814186336
+    },
+    "fullPortfolioRobustnessCounts": {
+      "saves_severe_stress": 92,
+      "saves_moderate_stress": 381,
+      "saves_base_only": 520,
+      "does_not_save_base": 63
+    },
+    "uniqueTmkConsolidationCase": {
+      "uniqueConnections": 28302,
+      "baseCapitalSavingsUsd": 386247509,
+      "centralCapitalSavingsUsd": 232980802,
+      "baseNpc3PctSavingsUsd": 395310081,
+      "robustnessCounts": {
+        "saves_severe_stress": 59,
+        "saves_moderate_stress": 283,
+        "saves_base_only": 511,
+        "does_not_save_base": 203
+      }
+    },
+    "lifecycle3PctFull3x3x3RangeUsd": {
+      "baseMin": 375891727,
+      "baseMax": 599290054,
+      "centralMin": 196522591,
+      "centralMax": 419920918
+    },
+    "nitrogenReductionKgYr": {
+      "rawClusteredNitrogenKgYr": 1723836,
+      "grossClusterDivertedKgYr": 1457918,
+      "standaloneBaselineDivertedKgYr": 1075224,
+      "incrementalNitrogenReductionKgYr": 382694,
+      "incrementalWithoutHypotheticalStandaloneKgYr": 584017,
+      "feasibleOnlySubsetGrossDivertedKgYr": 1205828,
+      "feasibleOnlySubsetIncrementalKgYr": 331927
+    },
+    "puakoPerValidation": {
+      "aquaCombinedPipeM": 5928.36,
+      "makaimapUnifiedPipeM": 6237,
+      "cesspoolToAtu2026Usd": 80116,
+      "derivedAllEOne2026Usd": 90653,
+      "allEOneUpfrontPremiumPct": 13.2,
+      "reconciledOption2Npv2015Usd": 12700861,
+      "conventionalGrowingAnnuityOption2Npv2015Usd": 12726979
+    }
+  }
+}

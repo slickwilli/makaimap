@@ -3,6 +3,7 @@ import type {
   OverallSiteDifficulty,
   ParcelFeasibility,
   RuleCheck,
+  StandaloneBaselineKind,
   SystemOptionEvaluation,
 } from '../types/cesspool';
 import {
@@ -430,18 +431,37 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     ],
   };
 
-  // Pick best standalone baseline option (Direct Sewer if right next to main & cheaper/better, else Conventional, else ATU)
+  // Pick best standalone baseline option (Direct Sewer if right next to main & cheaper/better, else Conventional, else ATU).
+  // Explicitly flag `noFeasibleStandalone` when ALL standalone options (direct sewer, conventional septic, ATU)
+  // are flagged infeasible under GIS screening so hypothetical ATU replacement costs are never conflated
+  // with feasible standalone alternatives.
   let recommendedIndividual: SystemOptionEvaluation;
-  if (sewerOption.verdict === 'feasible' && (conventionalOption.verdict !== 'feasible' || sewerOption.costMid <= conventionalOption.costMid)) {
+  let noFeasibleStandalone = false;
+  let standaloneBaselineKind: StandaloneBaselineKind;
+
+  if (
+    sewerOption.verdict === 'feasible' &&
+    (conventionalOption.verdict !== 'feasible' || sewerOption.costMid <= conventionalOption.costMid)
+  ) {
     recommendedIndividual = sewerOption;
+    standaloneBaselineKind = 'feasible';
   } else if (conventionalOption.verdict === 'feasible') {
     recommendedIndividual = conventionalOption;
+    standaloneBaselineKind = 'feasible';
   } else if (atuOption.verdict !== 'infeasible') {
     recommendedIndividual = atuOption;
+    standaloneBaselineKind = atuOption.verdict;
   } else if (conventionalOption.verdict === 'conditional') {
     recommendedIndividual = conventionalOption;
+    standaloneBaselineKind = 'conditional';
   } else {
-    recommendedIndividual = atuOption;
+    noFeasibleStandalone = true;
+    standaloneBaselineKind = 'no_feasible_standalone';
+    recommendedIndividual = {
+      ...atuOption,
+      summary:
+        'No feasible standalone onsite system under GIS screening (lot <4,000 sq ft or 2030 SLR exposure); shared cluster or municipal sewer is required. Cost shown is a hypothetical ATU replacement proxy only.',
+    };
   }
 
   // Reef & drinking-water urgency score (0–100)
@@ -461,6 +481,8 @@ export function evaluateParcelFeasibility(cp: CesspoolRecord): ParcelFeasibility
     overallDifficulty,
     conventionalAllowed: conventionalOption.verdict !== 'infeasible',
     requiresEngineeredOrOffsite: conventionalOption.verdict === 'infeasible',
+    noFeasibleStandalone,
+    standaloneBaselineKind,
     checks,
     options: [sewerOption, conventionalOption, atuOption, clusterOption],
     recommendedIndividual,

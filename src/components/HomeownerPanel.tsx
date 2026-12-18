@@ -456,9 +456,17 @@ export function HomeownerPanel({
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 px-0.5">
             Conversion System Options (2026 Hawaiʻi Benchmarks)
           </h3>
+          {feasibility.noFeasibleStandalone && (
+            <div className="rounded-lg border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-[11px] leading-relaxed text-amber-100">
+              <strong className="text-amber-300">No Feasible Standalone Onsite Option (GIS Screen):</strong>{' '}
+              Lot area (&lt;4,000 sq ft) or 2030 sea-level rise exposure flags all individual onsite systems infeasible. Shared neighborhood cluster or county sewer connection is the primary path to investigate.
+            </div>
+          )}
           <div className="space-y-2">
             {feasibility.options.map((opt) => {
-              const isRec = opt.type === feasibility.recommendedIndividual.type;
+              const isRec =
+                !feasibility.noFeasibleStandalone &&
+                opt.type === feasibility.recommendedIndividual.type;
               return (
                 <div
                   key={opt.type}

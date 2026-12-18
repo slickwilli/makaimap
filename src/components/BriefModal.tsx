@@ -45,7 +45,9 @@ export function BriefModal({ payload, onClose }: BriefModalProps) {
         payload.streetAddress ? `Address: ${payload.streetAddress}` : null,
         `TMK: ${cp.tmkFormatted} | Ahupuaʻa: ${cp.ahupuaa} | Zoning: ${cp.zoningCode || 'N/A'} | Official Priority: Level ${cp.priorityLevel} (${cp.prioritySource})`,
         `Lot Area: ${cp.lotAreaSqFt ? cp.lotAreaSqFt.toLocaleString() + ' sq ft' : 'N/A'} | UIC: ${cp.uicZone || 'N/A'} | FEMA Flood: ${cp.floodZone || 'N/A'} | Nearest Sewer Main: ${cp.nearestSewerMainM != null ? cp.nearestSewerMainM + ' m' : 'N/A'}`,
-        `Recommended Individual System: ${f.recommendedIndividual.name} ($${f.recommendedIndividual.costLow.toLocaleString()}–$${f.recommendedIndividual.costHigh.toLocaleString()})`,
+        f.noFeasibleStandalone
+          ? `Standalone Onsite Screening: No feasible standalone onsite option under GIS screen (hypothetical ATU proxy $${f.recommendedIndividual.costLow.toLocaleString()}–$${f.recommendedIndividual.costHigh.toLocaleString()}; shared cluster or municipal sewer required)`
+          : `Recommended Individual System: ${f.recommendedIndividual.name} ($${f.recommendedIndividual.costLow.toLocaleString()}–$${f.recommendedIndividual.costHigh.toLocaleString()})`,
         `2026 Aid Estimate (${aid.amiPct}% ${aid.countyLabel} AMI): Est. Grants/Subsidies $${aid.totalEstimatedGrants.toLocaleString()} | Net Cost ~$${aid.netCostAfterGrants.toLocaleString()} (~$${aid.estimatedMonthlyPayment}/mo at ${aid.bestLoanAprPct}% APR)`,
         cluster
           ? `Neighbor Cluster Opportunity: ${cluster.name} (${cluster.parcelCount} parcels) — Est. Cluster Cost $${cluster.costPerParcelCluster.toLocaleString()}/home (saves ~${cluster.savingsPct}% vs. individual)`

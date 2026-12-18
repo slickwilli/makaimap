@@ -461,6 +461,24 @@ export const SEVERE_LAND_RME_ADDER_PER_HOME = 8500;
 /** Illustrative central benchmark placeholder for land, easements, and RME governance setup in $/home (placeholder assumption). */
 export const CENTRAL_LAND_RME_ADDER_PER_HOME = 3500;
 
+// --- Puakō-Derived Coastal Basalt Construction Stress Scenario Constants ---
+// Anchored to verbatim AQUA Engineering 2015 Puakō PER Tables 6 & 7 ($7,101,000 collection + $1,915,700 treatment =
+// $9,016,700 excl. land/leasing across 159 developed lots; 11,500 LF mains @ $180/LF + 7,950 LF laterals @ $160/LF +
+// $414k asphalt restoration + $1.21M E-One/Orenco pumps + $477k electrical + 30% contingency; ENR CCI 1.42x -> $80.5k/lot in 2026$).
+// Used ONLY as a dedicated locally elevated coastal-basalt stress test — NOT a global statewide recalibration.
+
+/** Puakō-derived coastal volcanic/basalt routing tortuosity stress multiplier (1.35x; preserves statewide base 1.22x). */
+export const PUAKO_COASTAL_TORTUOSITY_FACTOR = 1.35;
+
+/** Puakō-derived coastal basalt trenching & pavement-restoration pipe unit-cost multiplier (2.50x; conservative vs. Puakō 5.45x all-in pipe+paving because laterals are partially in MakaiMap hookups). */
+export const PUAKO_COASTAL_PIPE_COST_MULT = 2.5;
+
+/** Puakō-derived commercial-grade E-One pumps, electrical, 30% contingency, and coastal R-1 plant non-pipe multiplier (2.00x; mirrors AQUA E-One hookup 2.18x direct / 2.46x w/ 30% contingency). */
+export const PUAKO_COASTAL_NON_PIPE_COST_MULT = 2.0;
+
+/** Land acquisition & leasing adder in Puakō coastal stress ($0/home, matching AQUA PER's explicit exclusion of land acquisition/leasing). */
+export const PUAKO_COASTAL_LAND_RME_ADDER_PER_HOME = 0;
+
 // --- Seeded Parameter Sweep Constants (Placeholder Assumptions) ---
 
 /** Deterministic Mulberry32 PRNG seed for reproducible parameter-sweep sensitivity draws. */

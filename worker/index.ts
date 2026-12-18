@@ -70,6 +70,11 @@ interface ClusterFile {
     strategy: string;
     collectionTech: string;
     parcelCount: number;
+    uniqueParcelCount?: number;
+    noFeasibleStandaloneCount?: number;
+    feasibleStandaloneCount?: number;
+    feasibleStandaloneIndividualCost?: number;
+    hypotheticalInfeasibleAtuCost?: number;
     priority1Count: number;
     priority2Count: number;
     priority3Count: number;
@@ -81,6 +86,7 @@ interface ClusterFile {
     centroid: [number, number];
     hull: [number, number][];
     mstPipeLengthM: number;
+    maxMstEdgeM?: number;
     avgDistCoastM: number;
     minNearestSewerMainM: number | null;
     nearestSewerDiameterIn: number | null;
@@ -592,14 +598,16 @@ export default {
         if (format === 'csv') {
           const header = [
             'id', 'rank', 'name', 'ahupuaa', 'strategy', 'collection_tech',
-            'robustness_tier', 'parcel_count', 'priority1_count', 'tight_lots_unlocked', 'mst_pipe_m',
+            'robustness_tier', 'parcel_count', 'unique_parcel_count', 'no_feasible_standalone_count',
+            'priority1_count', 'tight_lots_unlocked', 'mst_pipe_m', 'max_mst_edge_m',
             'nearest_sewer_main_m', 'cost_per_parcel_cluster', 'cost_per_parcel_individual',
             'savings_pct', 'lifecycle_savings_3pct_usd', 'annual_nitrogen_kg_diverted', 'cost_per_kg_n_10yr', 'roi_score',
           ].join(',');
           const rows = filtered.map((c) =>
             [
               c.id, c.rank, `"${c.name}"`, `"${c.ahupuaa}"`, c.strategy, c.collectionTech,
-              c.robustnessTier ?? '', c.parcelCount, c.priority1Count, c.tightLotsUnlocked, c.mstPipeLengthM,
+              c.robustnessTier ?? '', c.parcelCount, c.uniqueParcelCount ?? '', c.noFeasibleStandaloneCount ?? '',
+              c.priority1Count, c.tightLotsUnlocked, c.mstPipeLengthM, c.maxMstEdgeM ?? '',
               c.minNearestSewerMainM ?? '', c.costPerParcelCluster, c.costPerParcelIndividual,
               c.savingsPct, c.lifecycleSavings3PctUsd ?? '', c.annualNitrogenKgDiverted, c.costPerKgNitrogen10Yr, c.roiScore,
             ].join(',')

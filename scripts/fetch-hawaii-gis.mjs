@@ -738,37 +738,56 @@ async function fetchRegion(region, allWwtps) {
     console.log(`  C&C Sewer Mains: ${sewerFeatures.length}`);
   }
 
-  // Index OSDS
+  // Index OSDS strictly by exact 9-digit TMK (reject ambiguous 8-digit prefix fallback
+  // which strips the final parcel digit on neighbor islands and cross-matches neighbors).
   const osdsByTmk9 = new Map();
-  const osdsByTmk8 = new Map();
   for (const o of osdsFeatures) {
     const a = o.attributes;
     if (region.osdsKind === 'oahu') {
-      const t9 = normalizeTmk(a.tmk_9);
-      const t8 = normalizeTmk(a.tmk8_num).slice(0, 8);
+      let t9 = normalizeTmk(a.tmk_9);
+      let joinSource = 'exact_tmk9';
+      if (t9.length !== 9 && a.tmk8_num != null) {
+        const d8 = String(a.tmk8_num).replace(/\D/g, '').padStart(8, '0').slice(0, 8);
+        if (d8.length === 8 && Number(d8) > 0) {
+          t9 = `1${d8}`;
+          joinSource = 'oahu_tmk8_exact';
+        }
+      }
+      if (t9.length !== 9) continue;
       const effluentGpd = round(a.cp_eff ?? a.ttl_eff, 1);
       const rec = {
         townRaw: a.towns ? String(a.towns).trim() : null,
         effluentGpd,
-        nitrogenKgDay: parseOsdsFluxKgDay(a.cp_nflx ?? a.ttl_n, effluentGpd, `Oahu TMK ${t9 || t8} N`),
-        phosphorusKgDay: parseOsdsFluxKgDay(a.cp_pflx ?? a.ttl_p, effluentGpd, `Oahu TMK ${t9 || t8} P`),
+        nitrogenKgDay: parseOsdsFluxKgDay(a.cp_nflx ?? a.ttl_n, effluentGpd, `Oahu TMK ${t9} N`),
+        phosphorusKgDay: parseOsdsFluxKgDay(a.cp_pflx ?? a.ttl_p, effluentGpd, `Oahu TMK ${t9} P`),
         osdsAcres: round(a.acres, 3),
+        joinSource,
       };
-      if (t9) osdsByTmk9.set(t9, rec);
-      if (t8 && !osdsByTmk8.has(t8)) osdsByTmk8.set(t8, rec);
+      if (!osdsByTmk9.has(t9)) osdsByTmk9.set(t9, rec);
     } else {
       const t9 = normalizeTmk(a.tmk);
-      const t8 = t9.slice(0, 8);
+      if (t9.length !== 9) continue;
       const effluentGpd = round(a.effluent, 1);
       const rec = {
         townRaw: null,
         effluentGpd,
-        nitrogenKgDay: parseOsdsFluxKgDay(a.n_flux, effluentGpd, `${region.county} TMK ${t9 || t8} N`),
-        phosphorusKgDay: parseOsdsFluxKgDay(a.p_flux, effluentGpd, `${region.county} TMK ${t9 || t8} P`),
+        nitrogenKgDay: parseOsdsFluxKgDay(a.n_flux, effluentGpd, `${region.county} TMK ${t9} N`),
+        phosphorusKgDay: parseOsdsFluxKgDay(a.p_flux, effluentGpd, `${region.county} TMK ${t9} P`),
         osdsAcres: round(a.gisacres, 3),
+        joinSource: 'exact_tmk9',
       };
-      if (t9) osdsByTmk9.set(t9, rec);
-      if (t8 && !osdsByTmk8.has(t8)) osdsByTmk8.set(t8, rec);
+      if (!osdsByTmk9.has(t9)) osdsByTmk9.set(t9, rec);
+    }
+  }
+
+  // Count how many HCPT cesspool point records share each 9-digit TMK so parcel-total OSDS
+  // effluent and nitrogen flux are prorated (1/k) rather than double-counted across points.
+  const cesspoolsOnTmk = new Map();
+  for (const f of hcptPoints) {
+    if (f.geometry?.x == null || f.geometry?.y == null) continue;
+    const t9 = normalizeTmk(f.attributes?.tmk);
+    if (t9.length === 9) {
+      cesspoolsOnTmk.set(t9, (cesspoolsOnTmk.get(t9) || 0) + 1);
     }
   }
 
@@ -919,10 +938,10 @@ async function fetchRegion(region, allWwtps) {
     if (lon == null || lat == null) continue;
 
     const tmk9 = normalizeTmk(a.tmk);
-    const tmk8 = tmk9.slice(0, 8);
     const block = blockMap.get(String(a.blockbk_id));
     const bg = bgMap.get(String(a.blockgp_id));
-    const osds = osdsByTmk9.get(tmk9) || osdsByTmk8.get(tmk8) || null;
+    const osds = tmk9.length === 9 ? (osdsByTmk9.get(tmk9) || null) : null;
+    const parcelCesspoolCount = tmk9.length === 9 ? (cesspoolsOnTmk.get(tmk9) || 1) : 1;
     const parcel = parcelMap.get(tmk9) || null;
     const addr = addressByTmk.get(tmk9) || null;
     if (addr) addressMatchedCount++;
@@ -1035,11 +1054,13 @@ async function fetchRegion(region, allWwtps) {
       coralRank: round(a.coral_rank, 2),
       reefFishRank: round(a.rfish_rank, 2),
       nearSwimBeach: Boolean(a.swim_beach),
-      effluentGpd: osds?.effluentGpd ?? 600,
-      nitrogenKgDay: osds?.nitrogenKgDay ?? 0.14,
-      phosphorusKgDay: osds?.phosphorusKgDay ?? 0.04,
+      effluentGpd: osds?.effluentGpd != null ? round(osds.effluentGpd / parcelCesspoolCount, 2) : 600,
+      nitrogenKgDay: osds?.nitrogenKgDay != null ? round(osds.nitrogenKgDay / parcelCesspoolCount, 5) : 0.14,
+      phosphorusKgDay: osds?.phosphorusKgDay != null ? round(osds.phosphorusKgDay / parcelCesspoolCount, 5) : 0.04,
       effluentSource: osds?.effluentGpd != null ? 'DOH OSDS' : 'Estimated (3-BR residential)',
       nitrogenSource: osds?.nitrogenKgDay != null ? 'DOH OSDS' : 'Estimated (3-BR residential)',
+      parcelCesspoolCount,
+      osdsJoinMethod: osds ? osds.joinSource : 'unmatched',
       nearestSewerMainM,
       nearestSewerDiameterIn,
       nearestSewerOwner,
@@ -1095,16 +1116,29 @@ async function fetchRegion(region, allWwtps) {
   let lotAreaMatched = 0;
   let osdsMatchedCount = 0;
   let osdsNitrogenMatchedCount = 0;
+  let osdsExactMatchCount = 0;
+  let osdsUnmatchedCount = 0;
   let totalEffluentGpd = 0;
   let totalNitrogenKgYr = 0;
+  const uniqueParcelTmks = new Set();
+  const multiParcelTmks = new Set();
 
   for (const c of cesspools) {
     priorityCounts[c.priorityLevel] = (priorityCounts[c.priorityLevel] || 0) + 1;
     townCounts[c.town] = (townCounts[c.town] || 0) + 1;
     ahupuaaCounts[c.ahupuaa] = (ahupuaaCounts[c.ahupuaa] || 0) + 1;
+    if (c.tmk) {
+      uniqueParcelTmks.add(c.tmk);
+      if ((c.parcelCesspoolCount || 1) > 1) multiParcelTmks.add(c.tmk);
+    }
     if (c.lotAreaSqFt != null) lotAreaMatched++;
     if (c.effluentSource === 'DOH OSDS') osdsMatchedCount++;
     if (c.nitrogenSource === 'DOH OSDS') osdsNitrogenMatchedCount++;
+    if (c.osdsJoinMethod === 'exact_tmk9' || c.osdsJoinMethod === 'oahu_tmk8_exact') {
+      osdsExactMatchCount++;
+    } else {
+      osdsUnmatchedCount++;
+    }
     totalEffluentGpd += c.effluentGpd || 0;
     totalNitrogenKgYr += (c.nitrogenKgDay || 0) * 365;
   }
@@ -1124,12 +1158,16 @@ async function fetchRegion(region, allWwtps) {
     source:
       'Hawaiʻi Statewide GIS (geodata.hawaii.gov) & County GIS — HCPT, OSDS, TMK Parcels, Zoning, DOH UIC, FEMA DFIRM, SMA & Ahupuaʻa',
     totalCesspools: cesspools.length,
+    uniqueParcelCount: uniqueParcelTmks.size,
+    multiCesspoolParcelCount: multiParcelTmks.size,
     priorityCounts,
     townCounts,
     ahupuaaCounts,
     lotAreaMatched,
     osdsMatchedCount,
     osdsNitrogenMatchedCount,
+    osdsExactMatchCount,
+    osdsUnmatchedCount,
     addressMatchedCount,
     sewerMainCount: sewerGeoFeatures.length,
     sewerWithin150mCount,

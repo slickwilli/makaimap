@@ -105,10 +105,12 @@ function buildBufferedHull(points: [number, number][]): [number, number][] {
  */
 function computeMst(members: CesspoolRecord[]): {
   lengthM: number;
+  maxEdgeM: number;
   edges: [[number, number], [number, number]][];
+  indexedEdges: Array<[number, number, number]>;
 } {
   const n = members.length;
-  if (n <= 1) return { lengthM: 0, edges: [] };
+  if (n <= 1) return { lengthM: 0, maxEdgeM: 0, edges: [], indexedEdges: [] };
 
   const inTree = new Uint8Array(n);
   const minDist = new Float64Array(n).fill(Infinity);
@@ -116,7 +118,9 @@ function computeMst(members: CesspoolRecord[]): {
   minDist[0] = 0;
 
   let totalLength = 0;
+  let maxEdgeM = 0;
   const mstEdges: [[number, number], [number, number]][] = [];
+  const indexedEdges: Array<[number, number, number]> = [];
 
   for (let step = 0; step < n; step++) {
     let u = -1;
@@ -132,12 +136,14 @@ function computeMst(members: CesspoolRecord[]): {
 
     if (parent[u] !== -1) {
       totalLength += best;
+      if (best > maxEdgeM) maxEdgeM = best;
       const p = members[parent[u]];
       const c = members[u];
       mstEdges.push([
         [p.lon, p.lat],
         [c.lon, c.lat],
       ]);
+      indexedEdges.push([parent[u], u, best]);
     }
 
     for (let v = 0; v < n; v++) {
@@ -152,29 +158,129 @@ function computeMst(members: CesspoolRecord[]): {
   }
 
   // Real street/easement routing is modeled via shared BASE_ROUTING_TORTUOSITY_FACTOR (1.22x Euclidean MST)
-  return { lengthM: Math.round(totalLength * BASE_ROUTING_TORTUOSITY_FACTOR), edges: mstEdges };
+  return {
+    lengthM: Math.round(totalLength * BASE_ROUTING_TORTUOSITY_FACTOR),
+    maxEdgeM: Math.round(maxEdgeM * 10) / 10,
+    edges: mstEdges,
+    indexedEdges,
+  };
 }
 
-function splitOversizedComponent(members: CesspoolRecord[], maxSize: number): CesspoolRecord[][] {
+/**
+ * Connectivity-preserving MST edge-cut partitioning.
+ *
+ * Because `members` is already a connected component under `maxSpacingMeters`,
+ * every edge in its Euclidean MST has length <= maxSpacingMeters. Repeatedly
+ * cutting the most-balanced tree edge (preferring cuts where both sides satisfy
+ * `minSize`, breaking ties by longest edge) guarantees that every emitted
+ * sub-cluster remains strictly connected with max MST edge <= maxSpacingMeters.
+ */
+function splitOversizedComponent(
+  members: CesspoolRecord[],
+  maxSize: number,
+  minSize: number
+): CesspoolRecord[][] {
   if (members.length <= maxSize) return [members];
 
-  let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
-  for (const m of members) {
-    if (m.lon < minLon) minLon = m.lon;
-    if (m.lon > maxLon) maxLon = m.lon;
-    if (m.lat < minLat) minLat = m.lat;
-    if (m.lat > maxLat) maxLat = m.lat;
+  const n = members.length;
+  const { indexedEdges } = computeMst(members);
+  const adj: Array<Array<{ to: number; dist: number }>> = Array.from({ length: n }, () => []);
+  for (const [u, v, dist] of indexedEdges) {
+    adj[u].push({ to: v, dist });
+    adj[v].push({ to: u, dist });
   }
 
-  const spanX = (maxLon - minLon) * DEG_LON_METERS;
-  const spanY = (maxLat - minLat) * DEG_LAT_METERS;
-  const sorted = members.slice().sort((a, b) => (spanX >= spanY ? a.lon - b.lon : a.lat - b.lat));
+  const results: CesspoolRecord[][] = [];
+  const queue: number[][] = [Array.from({ length: n }, (_, i) => i)];
 
-  const mid = Math.floor(sorted.length / 2);
-  return [
-    ...splitOversizedComponent(sorted.slice(0, mid), maxSize),
-    ...splitOversizedComponent(sorted.slice(mid), maxSize),
-  ];
+  while (queue.length > 0) {
+    const nodes = queue.pop()!;
+    if (nodes.length < minSize) continue;
+    if (nodes.length <= maxSize) {
+      results.push(nodes.map((i) => members[i]));
+      continue;
+    }
+
+    const inSub = new Set<number>(nodes);
+    const root = nodes[0];
+    const order: number[] = [root];
+    const parent = new Map<number, number>([[root, -1]]);
+    const parentDist = new Map<number, number>();
+
+    for (let idx = 0; idx < order.length; idx++) {
+      const u = order[idx];
+      for (const e of adj[u]) {
+        if (!inSub.has(e.to) || parent.has(e.to)) continue;
+        parent.set(e.to, u);
+        parentDist.set(e.to, e.dist);
+        order.push(e.to);
+      }
+    }
+
+    const subSize = new Map<number, number>();
+    for (let idx = order.length - 1; idx >= 0; idx--) {
+      const u = order[idx];
+      let sz = 1;
+      for (const e of adj[u]) {
+        if (parent.get(e.to) === u) {
+          sz += subSize.get(e.to) ?? 0;
+        }
+      }
+      subSize.set(u, sz);
+    }
+
+    let bestCutNode = -1;
+    let bestBothValid = false;
+    let bestMinSide = -1;
+    let bestEdgeDist = -1;
+    const total = order.length;
+
+    for (let idx = 1; idx < order.length; idx++) {
+      const u = order[idx];
+      const s1 = subSize.get(u) ?? 1;
+      const s2 = total - s1;
+      const minSide = Math.min(s1, s2);
+      const bothValid = minSide >= minSize;
+      const edgeDist = parentDist.get(u) ?? 0;
+
+      const better =
+        bestCutNode === -1 ||
+        (bothValid && !bestBothValid) ||
+        (bothValid === bestBothValid &&
+          (minSide > bestMinSide || (minSide === bestMinSide && edgeDist > bestEdgeDist)));
+
+      if (better) {
+        bestCutNode = u;
+        bestBothValid = bothValid;
+        bestMinSide = minSide;
+        bestEdgeDist = edgeDist;
+      }
+    }
+
+    if (bestCutNode === -1) {
+      results.push(nodes.map((i) => members[i]));
+      continue;
+    }
+
+    // Collect subtree rooted at bestCutNode
+    const partA: number[] = [bestCutNode];
+    const partASet = new Set<number>([bestCutNode]);
+    for (let idx = 0; idx < partA.length; idx++) {
+      const u = partA[idx];
+      for (const e of adj[u]) {
+        if (parent.get(e.to) === u && !partASet.has(e.to)) {
+          partASet.add(e.to);
+          partA.push(e.to);
+        }
+      }
+    }
+    const partB = order.filter((u) => !partASet.has(u));
+
+    if (partA.length >= minSize) queue.push(partA);
+    if (partB.length >= minSize) queue.push(partB);
+  }
+
+  return results;
 }
 
 /**
@@ -261,7 +367,7 @@ export function runClusterOptimization(
   const rawClusters: CesspoolRecord[][] = [];
   for (const members of compMap.values()) {
     if (members.length < config.minClusterSize) continue;
-    const parts = splitOversizedComponent(members, config.maxClusterSize);
+    const parts = splitOversizedComponent(members, config.maxClusterSize, config.minClusterSize);
     for (const part of parts) {
       if (part.length >= config.minClusterSize) {
         rawClusters.push(part);
@@ -286,6 +392,10 @@ export function runClusterOptimization(
 
     let p1 = 0, p2 = 0, p3 = 0;
     let tightLots = 0;
+    let noFeasibleStandaloneCount = 0;
+    let feasibleStandaloneIndividualCost = 0;
+    let hypotheticalInfeasibleAtuCost = 0;
+    const uniqueTmksInCluster = new Set<string>();
     let slrCount = 0;
     let smaCount = 0;
     let uicAboveCount = 0;
@@ -308,6 +418,7 @@ export function runClusterOptimization(
     let totalAnnualNitrogenKg = 0;
 
     for (const m of members) {
+      if (m.tmk) uniqueTmksInCluster.add(m.tmk);
       if (m.priorityLevel === 1) p1++;
       else if (m.priorityLevel === 2) p2++;
       else p3++;
@@ -315,6 +426,12 @@ export function runClusterOptimization(
       const feas = feasibilityById.get(m.id);
       if (feas) {
         if (feas.requiresEngineeredOrOffsite) tightLots++;
+        if (feas.noFeasibleStandalone) {
+          noFeasibleStandaloneCount++;
+          hypotheticalInfeasibleAtuCost += feas.recommendedIndividual.costMid;
+        } else {
+          feasibleStandaloneIndividualCost += feas.recommendedIndividual.costMid;
+        }
         individualTotal += feas.recommendedIndividual.costMid;
         individualLowTotal += feas.recommendedIndividual.costLow;
         individualHighTotal += feas.recommendedIndividual.costHigh;
@@ -380,7 +497,7 @@ export function runClusterOptimization(
         : 0;
 
     // Collection pipe network via MST
-    const { lengthM: mstPipeLengthM, edges: mstEdges } = computeMst(members);
+    const { lengthM: mstPipeLengthM, maxEdgeM: maxMstEdgeM, edges: mstEdges } = computeMst(members);
 
     // Recommend Gravity vs Low-Pressure STEP
     const collectionTech: CollectionTech =
@@ -542,6 +659,11 @@ export function runClusterOptimization(
       collectionTech,
       parcelIds: members.map((m) => m.id),
       parcelCount: count,
+      uniqueParcelCount: uniqueTmksInCluster.size || count,
+      noFeasibleStandaloneCount,
+      feasibleStandaloneCount: count - noFeasibleStandaloneCount,
+      feasibleStandaloneIndividualCost,
+      hypotheticalInfeasibleAtuCost,
       priority1Count: p1,
       priority2Count: p2,
       priority3Count: p3,
@@ -554,6 +676,7 @@ export function runClusterOptimization(
       hull: buildBufferedHull(members.map((m) => [m.lon, m.lat])),
       mstEdges,
       mstPipeLengthM,
+      maxMstEdgeM,
       avgDistCoastM,
       minNearestSewerMainM: Number.isFinite(minSewerMainM) ? Math.round(minSewerMainM) : null,
       nearestSewerDiameterIn: nearestSewerDia,

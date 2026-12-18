@@ -68,6 +68,9 @@ export interface CesspoolRecord {
   phosphorusKgDay: number;
   effluentSource: string;
   nitrogenSource?: string;
+  /** Number of HCPT cesspool point records sharing this 9-digit TMK (parcel-level OSDS load is prorated by 1/k). */
+  parcelCesspoolCount?: number;
+  osdsJoinMethod?: 'exact_tmk9' | 'oahu_tmk8_exact' | 'unmatched';
   nearestSewerMainM: number | null;
   nearestSewerLon?: number | null;
   nearestSewerLat?: number | null;
@@ -102,12 +105,16 @@ export interface RegionDataset {
     hasSewerMains?: boolean;
     source: string;
     totalCesspools: number;
+    uniqueParcelCount?: number;
+    multiCesspoolParcelCount?: number;
     priorityCounts: Record<string, number>;
     townCounts: Record<string, number>;
     ahupuaaCounts: Record<string, number>;
     lotAreaMatched: number;
     osdsMatchedCount?: number;
     osdsNitrogenMatchedCount?: number;
+    osdsExactMatchCount?: number;
+    osdsUnmatchedCount?: number;
     addressMatchedCount?: number;
     sewerMainCount: number;
     sewerWithin150mCount: number;
@@ -153,11 +160,20 @@ export interface SystemOptionEvaluation {
 
 export type OverallSiteDifficulty = 'standard' | 'constrained' | 'severe';
 
+export type StandaloneBaselineKind =
+  | 'feasible'
+  | 'conditional'
+  | 'no_feasible_standalone';
+
 export interface ParcelFeasibility {
   cesspoolId: string;
   overallDifficulty: OverallSiteDifficulty;
   conventionalAllowed: boolean;
   requiresEngineeredOrOffsite: boolean;
+  /** True when all standalone options (direct sewer, conventional septic, ATU) are flagged infeasible under GIS screening. */
+  noFeasibleStandalone: boolean;
+  /** Distinguishes feasible/conditional standalone options from hypothetical infeasible-ATU proxies (infrastructure enablement). */
+  standaloneBaselineKind: StandaloneBaselineKind;
   checks: RuleCheck[];
   options: SystemOptionEvaluation[];
   recommendedIndividual: SystemOptionEvaluation;
@@ -238,6 +254,16 @@ export interface ClusterZone {
   collectionTech: CollectionTech;
   parcelIds: string[];
   parcelCount: number;
+  /** Distinct 9-digit TMK parcels inside this cluster (may be lower than parcelCount when parcels have multiple cesspools). */
+  uniqueParcelCount: number;
+  /** Count of cesspool records in this cluster with no feasible standalone onsite option (infrastructure enablement). */
+  noFeasibleStandaloneCount: number;
+  /** Count of cesspool records in this cluster with a feasible or conditional standalone option. */
+  feasibleStandaloneCount: number;
+  /** Sum of midpoint standalone costs for feasible/conditional standalone records only (excludes hypothetical infeasible-ATU proxies). */
+  feasibleStandaloneIndividualCost: number;
+  /** Sum of hypothetical ATU proxy midpoint costs for no_feasible_standalone records. */
+  hypotheticalInfeasibleAtuCost: number;
   priority1Count: number;
   priority2Count: number;
   priority3Count: number;
@@ -250,6 +276,8 @@ export interface ClusterZone {
   hull: [number, number][]; // closed GeoJSON ring [lon, lat][]
   mstEdges: [[number, number], [number, number]][];
   mstPipeLengthM: number;
+  /** Longest Euclidean edge in the cluster MST (meters); guaranteed <= maxSpacingMeters. */
+  maxMstEdgeM: number;
   avgDistCoastM: number;
   minNearestSewerMainM: number | null;
   nearestSewerDiameterIn: number | null;
